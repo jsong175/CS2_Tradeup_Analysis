@@ -1,0 +1,108 @@
+# Venue fees and trading frictions. Never hard-code these in code.
+#
+# STATUS: the numbers below are the rough figures quoted in docs/SCOPE.md and
+# are NOT yet confirmed against each venue's own fee page. That confirmation is
+# an open question in SCOPE.md. `confirmed: false` marks every unverified value,
+# and the pipeline stamps fee_confirmed on every fair-value row so no downstream
+# analysis can silently treat a guess as a fact.
+#
+# seller_fee  : fraction withheld from the seller on a completed sale.
+#               An output is valued at price * (1 - seller_fee).
+# buyer_fee   : fraction added on top of the ask when buying.
+#               An input is valued at price * (1 + buyer_fee).
+# executable  : true  = a US user can actually transact here, so it may enter EV.
+#               false = reference / benchmark price only, never a value in EV.
+
+version: 2026-11-08
+
+venues:
+  steam:
+    display_name: Steam Community Market
+    currency: USD
+    seller_fee: 0.15
+    buyer_fee: 0.0
+    executable: true
+    confirmed: false
+    listing_cap_usd: 2000      # items above this have no Steam price at all
+    trade_hold_days: 7         # purchased items are locked for 7 days
+    payout: wallet_funds       # not withdrawable; a real cost not in the fee
+    notes: >
+      Prices by item name only. Float, pattern and Doppler phase are invisible,
+      so a Steam price for a phase-ambiguous name is not variant-level.
+
+  csfloat:
+    display_name: CSFloat
+    currency: USD
+    seller_fee: 0.02
+    buyer_fee: 0.0
+    executable: true
+    confirmed: false
+    trade_hold_days: 0
+    notes: >
+      Some sources quote up to 8% depending on seller tier. Float-aware, and
+      sales history carries the float, so this is the variant-level source.
+
+  skinport:
+    display_name: Skinport
+    currency: EUR
+    seller_fee: 0.12            # conservative end of the 6-12% tier range
+    buyer_fee: 0.0
+    executable: true
+    confirmed: false
+    trade_hold_days: 0
+    notes: >
+      Seller fee falls to about 6% at high volume tiers. The pessimistic 12% is
+      the default so EV is not flattered by a tier the owner does not have.
+
+  dmarket:
+    display_name: DMarket
+    currency: USD
+    seller_fee: 0.07            # conservative end of the 5-7% range
+    buyer_fee: 0.0
+    executable: true
+    confirmed: false
+    trade_hold_days: 0
+
+  buff163:
+    display_name: Buff163
+    currency: CNY
+    seller_fee: 0.025
+    buyer_fee: 0.0
+    executable: false           # reference only: Chinese ID and payment rails
+    confirmed: false
+    notes: >
+      Largest transaction volume of any CS2 market, so it is the benchmark and
+      a leading indicator. Must never enter EV for a US user.
+
+# Fair-value rule from docs/SCOPE.md. Tiers are evaluated in order; the first
+# whose upper bound covers the item's reference price wins.
+fair_value:
+  tiers:
+    - name: cheap
+      max_usd: 5.0
+      sell_venues: [steam]
+      buy_venues: [steam]
+      cross_check: [csfloat, skinport, buff163]
+      rationale: Deep volume, casual buyers, fees small in absolute terms.
+    - name: mid
+      max_usd: 200.0
+      sell_venues: [csfloat, skinport]
+      buy_venues: [csfloat, skinport]
+      cross_check: [steam, buff163]
+      rationale: Where a US trader actually sells; Steam ask is fee-inflated.
+    - name: high
+      max_usd: null             # null = no upper bound
+      sell_venues: [csfloat]
+      buy_venues: [csfloat]
+      cross_check: [skinport, buff163]
+      rationale: Steam is capped or missing; variant-level pricing needed.
+
+  # A completed sale is always preferred to a listing. A listing may stand in
+  # only when allow_listing_fallback is true, and it is flagged either way.
+  prefer_completed_sales: true
+  allow_listing_fallback: true
+
+  # Quality floors. These do NOT drop rows; they set the confidence flags that
+  # Phase 1 filters on, so the reasons stay visible in the data.
+  min_sale_count: 5            # sales in the lookback window
+  lookback_days: 30

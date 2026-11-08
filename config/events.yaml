@@ -1,0 +1,44 @@
+# Valve update timeline for the Phase 3 event study.
+#
+# Only events whose date is established in docs/SCOPE.md are seeded here. Case
+# retirements and operation launches are deliberately NOT guessed: run
+# `cs2skins harvest-events` to pull Steam news for app 730 into the
+# `event_candidates` table, then promote the real ones into this file by hand.
+#
+# kind: rule_change | case_retirement | operation | case_release | other
+# treatment: a metadata predicate naming the items the event should affect.
+#            Phase 3 turns this into the treatment group; anything else is control.
+
+version: 2026-11-08
+
+events:
+  - id: trade_up_float_and_knife_route_2025
+    date: 2025-10-22
+    kind: rule_change
+    name: Knife/glove trade-up route and float normalization
+    description: >
+      5 Covert skins may trade up to a knife or glove from one input's case.
+      The output float formula changed from a raw average of input floats to an
+      average of per-skin normalized floats. The float change was not in the
+      patch notes and was reverse-engineered by players.
+    treatment:
+      rarities: [Covert]
+      in_case_with_rare_pool: true
+    expected_direction: >
+      Covert prices in knife-bearing cases reportedly lost close to $2bn in
+      aggregate value. Treat the sign as a hypothesis, not an input.
+    source: docs/SCOPE.md
+    confirmed: false
+
+  - id: souvenir_inputs_2026
+    date: 2026-05-21
+    kind: rule_change
+    name: Souvenir skins allowed as trade-up inputs
+    description: >
+      Souvenir skins became valid inputs. Souvenir attributes are stripped and
+      the output is a normal skin.
+    treatment:
+      variants: [souvenir]
+    expected_direction: Souvenir input prices spiked.
+    source: docs/SCOPE.md
+    confirmed: false

@@ -1,0 +1,102 @@
+# Pipeline settings: storage, data sources, rate limits, universe selection.
+
+storage:
+  database: data/cs2skins.duckdb
+  raw_dir: data/raw            # immutable timestamped payloads, one per pull
+  export_dir: data/export      # analysis-ready parquet/csv dumps
+
+http:
+  user_agent: "cs2skins-research/0.1 (personal research project)"
+  timeout_seconds: 60
+  max_retries: 5
+  backoff_initial_seconds: 2.0
+  backoff_factor: 2.0
+  backoff_max_seconds: 300.0
+
+metadata:
+  # ByMykel CSGO-API. The GitHub Pages host (bymykel.github.io/CSGO-API/api/en)
+  # returned 404 for these paths on 2026-11-08; the raw repo path is what works.
+  # Bases are tried in order, so the Pages host can be restored by reordering.
+  bases:
+    - https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en
+    - https://bymykel.github.io/CSGO-API/api/en
+  files:
+    skins: skins_not_grouped.json
+    collections: collections.json
+    crates: crates.json
+
+venues:
+  bymykel:
+    enabled: true
+    # Static JSON on GitHub; pulled once per metadata refresh, not per item.
+    requests_per_minute: 30
+
+  steam:
+    enabled: true
+    # Steam allows roughly 15-20 requests/minute per IP and answers 429 with a
+    # bare `null`. 12/min is deliberately under the limit; a 3,000-item pass
+    # takes about 4 hours, which SCOPE.md accepts.
+    requests_per_minute: 12
+    currency_id: 1             # 1 = USD
+    endpoints:
+      priceoverview: https://steamcommunity.com/market/priceoverview/
+      itemordershistogram: https://steamcommunity.com/market/itemordershistogram/
+      pricehistory: https://steamcommunity.com/market/pricehistory/
+
+  skinport:
+    enabled: true
+    # Bulk endpoints: /v1/items and /v1/sales/history each return the entire
+    # catalogue in ONE request (about 37k rows), so a full pass is 2 requests.
+    # Documented limit is 8 requests per 5 minutes; responses are cached 5 min.
+    requests_per_minute: 1
+    currency: EUR
+    endpoints:
+      items: https://api.skinport.com/v1/items
+      sales_history: https://api.skinport.com/v1/sales/history
+
+  csfloat:
+    enabled: true              # skipped automatically when CSFLOAT_API_KEY is unset
+    requests_per_minute: 20
+    currency: USD
+    endpoints:
+      listings: https://csfloat.com/api/v1/listings
+      # Per-item sales history path; confirm against current API docs.
+      sales: https://csfloat.com/api/v1/history/{market_hash_name}/sales
+
+fx:
+  # Frankfurter: free, no key, daily ECB rates with history.
+  requests_per_minute: 30
+  base: USD
+  endpoint: https://api.frankfurter.dev/v1
+  currencies: [EUR, CNY]
+
+events:
+  # Steam news for app 730, used to harvest candidate update dates.
+  requests_per_minute: 20
+  steam_news: https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/
+  seed_file: config/events.yaml
+
+# Which items get priced. Driven by docs/SCOPE.md "Decide the item universe".
+universe:
+  # Rarities that can be contract INPUTS. SCOPE scopes pricing to Mil-Spec
+  # through Covert; Consumer and Industrial are valid inputs in the game but
+  # are left out of pricing because their outputs are worth cents.
+  input_rarities: [Mil-Spec Grade, Restricted, Classified, Covert]
+
+  # Variants to price. StatTrak is included because the SCOPE collection plan
+  # says "normal and StatTrak". Souvenir inputs became legal on 21 May 2026 but
+  # are off by default: they would add roughly 7k names to the Steam pass and
+  # whether souvenir contracts are in scope is still an open question.
+  variants:
+    normal: true
+    stattrak: true
+    souvenir: false
+
+  # The 5-Covert knife/glove route (since 22 Oct 2025). Off by default because
+  # "model the Covert to knife route" is an open question in SCOPE.md: the
+  # outcome set per case is large and needs variant-level pricing.
+  include_knife_glove_route: false
+
+  # Collections whose weapon-skin membership cannot be resolved are reported,
+  # never silently dropped.
+  strict: false
