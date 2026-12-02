@@ -9,8 +9,10 @@ Layering, raw to analysis-ready:
                     from metadata by src/cs2skins/universe.py.
   observations      price_observations, one row per item/venue/timestamp/kind.
                     Append only. This is the landing table for every venue.
-  analysis          fair_value and contract_outcomes. Rebuilt from the layers
-                    above, so they can be dropped and regenerated at will.
+  analysis          fair_value, then the Phase 1 evaluator's output:
+                    contract_evaluations with contract_inputs and
+                    contract_outcomes, one set per as-of date. Rebuilt from the
+                    layers above, so they can be dropped and regenerated.
 
 Only the analysis layer is meant to be queried by notebooks.
 """
@@ -18,10 +20,14 @@ Only the analysis layer is meant to be queried by notebooks.
 from __future__ import annotations
 
 import contextlib
+import logging
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import duckdb
+
+log = logging.getLogger("cs2skins.db")
 
 # The item grain is (skin_id, variant, wear). market_hash_name is a PRICING key,
 # not an identity: Doppler and Gamma Doppler phases share one market_hash_name,
@@ -259,6 +265,9 @@ CREATE TABLE IF NOT EXISTS fair_value (
     sell_net_usd        DOUBLE,                 -- after seller fee: value of an output
     sell_kind           VARCHAR,
     seller_fee          DOUBLE,
+    sell_low_usd        DOUBLE,                 -- sell venue's cheapest sale in the window
+    venues_compared     INTEGER,                -- 2 = the cheaper-venue rule had a choice
+    sell_sale_count     BIGINT,                 -- sales behind the sell venue's median
 
     -- Kept beside the fair value so Phase 2 can test the ask-to-sale gap
     -- rather than assume it.
@@ -267,8 +276,8 @@ CREATE TABLE IF NOT EXISTS fair_value (
     csfloat_median_usd  DOUBLE,
     skinport_median_usd DOUBLE,
 
-    sale_count          BIGINT,
-    price_dispersion    DOUBLE,                 -- (max - min) / median of recent sales
+    sale_count          BIGINT,                 -- summed over the compared venues
+    price_dispersion    DOUBLE,                 -- sell venue's (max - min) / median
     n_venues            INTEGER,
     cross_check_usd     DOUBLE,                 -- best reference-venue price
     cross_check_venue   VARCHAR,
@@ -282,6 +291,114 @@ CREATE TABLE IF NOT EXISTS fair_value (
     notes               VARCHAR,
     PRIMARY KEY (as_of, market_hash_name)
 );
+
+-- Phase 1: one row per contract per as-of date. Only contracts worth keeping
+-- are stored (see rank.py): the universe is millions of combinations a day.
+-- Money columns are USD. "ev" is the expected net sale value of the output;
+-- profit is ev minus cost.
+CREATE TABLE IF NOT EXISTS contract_evaluations (
+    as_of               DATE NOT NULL,
+    contract_id         VARCHAR NOT NULL,       -- stable across days
+    family_id           VARCHAR NOT NULL,       -- same variant, rarity and collections
+    variant             VARCHAR NOT NULL,       -- normal | stattrak
+    kind                VARCHAR NOT NULL,       -- single | pair
+    input_rarity        VARCHAR NOT NULL,
+    output_rarity       VARCHAR NOT NULL,
+    description         VARCHAR,
+
+    cost_usd            DOUBLE NOT NULL,
+    cost_at_ask_usd     DOUBLE,                 -- same inputs at today's lowest asks
+    ask_premium         DOUBLE,                 -- cost_at_ask / cost - 1; NULL = an input is unlisted
+    ev_usd              DOUBLE NOT NULL,
+    expected_profit_usd DOUBLE NOT NULL,
+    expected_return     DOUBLE NOT NULL,        -- (ev - cost) / cost
+    prob_profit         DOUBLE NOT NULL,
+    worst_usd           DOUBLE,                 -- cheapest outcome
+    p10_usd             DOUBLE,                 -- 10th percentile payoff
+    sd_usd              DOUBLE,                 -- payoff SD at point prices
+    return_per_risk     DOUBLE,                 -- expected return / SD of return
+
+    w                   DOUBLE,                 -- average normalized input float
+    min_float_headroom  DOUBLE,
+    float_sensitive     BOOLEAN,
+    n_outcomes          INTEGER,
+    min_outcome_sales   BIGINT,                 -- liquidity score: thinnest outcome
+    exp_days_to_sell    DOUBLE,
+    min_input_sales     BIGINT,
+
+    mc_mean_usd         DOUBLE,                 -- Monte Carlo payoff, price risk included
+    mc_sd_usd           DOUBLE,
+    mc_p10_usd          DOUBLE,
+    mc_prob_profit      DOUBLE,
+    ev_sd_usd           DOUBLE,                 -- SD of the EV under price uncertainty
+    ev_lo_usd           DOUBLE,                 -- 5th percentile of the EV
+    ev_hi_usd           DOUBLE,                 -- 95th percentile of the EV
+    lower_bound_return  DOUBLE,                 -- (ev - ev_sd - cost) / cost
+
+    confidence          VARCHAR,
+    fee_confirmed       BOOLEAN,
+    venues_compared_all BOOLEAN,                -- every name had two venues to compare
+    passes_filters      BOOLEAN NOT NULL,
+    rank                INTEGER,                -- by lower_bound_return, NULL if filtered
+    PRIMARY KEY (as_of, contract_id)
+);
+
+CREATE TABLE IF NOT EXISTS contract_inputs (
+    as_of               DATE NOT NULL,
+    contract_id         VARCHAR NOT NULL,
+    market_hash_name    VARCHAR NOT NULL,
+    collection_id       VARCHAR NOT NULL,
+    n                   INTEGER NOT NULL,       -- copies of this item in the contract
+    wear                VARCHAR,
+    float_value         DOUBLE,                 -- representative float evaluated
+    normalized_float    DOUBLE,
+    buy_venue           VARCHAR,
+    buy_price_usd       DOUBLE,
+    lowest_ask_usd      DOUBLE,
+    sale_count          BIGINT,
+    csfloat_median_usd  DOUBLE,
+    skinport_median_usd DOUBLE,
+    PRIMARY KEY (as_of, contract_id, market_hash_name)
+);
+
+CREATE TABLE IF NOT EXISTS contract_outcomes (
+    as_of               DATE NOT NULL,
+    contract_id         VARCHAR NOT NULL,
+    market_hash_name    VARCHAR NOT NULL,
+    collection_id       VARCHAR NOT NULL,
+    probability         DOUBLE NOT NULL,
+    float_value         DOUBLE,
+    wear                VARCHAR,
+    float_headroom      DOUBLE,
+    wear_can_change     BOOLEAN,                -- inside the input tiers' float range
+    sell_venue          VARCHAR,
+    sell_net_usd        DOUBLE,
+    sale_count          BIGINT,
+    price_sigma         DOUBLE,                 -- log SD of one sale around the median
+    price_se            DOUBLE,                 -- log standard error of the median
+    PRIMARY KEY (as_of, contract_id, market_hash_name)
+);
+
+-- Names the evaluator wants a second venue on: inputs and outcomes of the top
+-- ranked contracts. csfloat.queue() spends leftover quota here.
+CREATE TABLE IF NOT EXISTS csfloat_topup_queue (
+    market_hash_name    VARCHAR PRIMARY KEY,
+    queued_at           TIMESTAMP NOT NULL,
+    best_rank           INTEGER,
+    role                VARCHAR
+);
+"""
+
+# Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves
+# an existing table alone, so each addition is replayed here; every statement
+# is idempotent.
+MIGRATIONS_SQL = """
+ALTER TABLE fair_value ADD COLUMN IF NOT EXISTS sell_low_usd DOUBLE;
+ALTER TABLE fair_value ADD COLUMN IF NOT EXISTS venues_compared INTEGER;
+ALTER TABLE fair_value ADD COLUMN IF NOT EXISTS sell_sale_count BIGINT;
+ALTER TABLE contract_evaluations ADD COLUMN IF NOT EXISTS cost_at_ask_usd DOUBLE;
+ALTER TABLE contract_evaluations ADD COLUMN IF NOT EXISTS ask_premium DOUBLE;
+ALTER TABLE contract_inputs ADD COLUMN IF NOT EXISTS lowest_ask_usd DOUBLE;
 """
 
 # Views are recreated on every connect so a schema change does not need a
@@ -372,6 +489,14 @@ LEFT JOIN fair_value fv
        ON fv.market_hash_name = l.market_hash_name AND fv.as_of = l.as_of;
 
 -- Coverage: how much of the pricing universe actually has a usable price.
+-- The latest ranked table: what `cs2skins rank` prints and the site exports.
+CREATE OR REPLACE VIEW v_ranked_contracts AS
+SELECT *
+FROM contract_evaluations
+WHERE as_of = (SELECT MAX(as_of) FROM contract_evaluations)
+  AND passes_filters
+ORDER BY rank;
+
 CREATE OR REPLACE VIEW v_price_coverage AS
 SELECT
     pu.role,
@@ -394,12 +519,46 @@ ORDER BY 1, 2, 3;
 """
 
 
-def connect(database: Path, read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    """Open the database, creating the schema and refreshing the views."""
+# How long connect() waits for another process to release the database before
+# giving up. The Steam pass holds the file for about a second every few
+# minutes and the Skinport job for a minute or two; both fit comfortably.
+DEFAULT_LOCK_WAIT_SECONDS = 300.0
+LOCK_POLL_SECONDS = 2.0
+
+
+def connect(
+    database: Path,
+    read_only: bool = False,
+    wait_seconds: float = DEFAULT_LOCK_WAIT_SECONDS,
+) -> duckdb.DuckDBPyConnection:
+    """Open the database, creating the schema and refreshing the views.
+
+    DuckDB allows one writer, and a second process gets an immediate
+    IOException rather than a queue. Two jobs now share the file (the nightly
+    Steam pass and the 6-hourly Skinport refresh), so instead of failing on a
+    busy file this waits, polling every couple of seconds, up to `wait_seconds`.
+    """
     database.parent.mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect(str(database), read_only=read_only)
+    deadline = time.monotonic() + wait_seconds
+    announced = False
+    while True:
+        try:
+            con = duckdb.connect(str(database), read_only=read_only)
+            break
+        except duckdb.IOException as exc:
+            busy = "being used by another process" in str(exc) or "lock" in str(exc).lower()
+            if not busy or time.monotonic() >= deadline:
+                raise
+            if not announced:
+                log.info(
+                    "database %s is held by another process; waiting up to %.0fs",
+                    database.name, wait_seconds,
+                )
+                announced = True
+            time.sleep(LOCK_POLL_SECONDS)
     if not read_only:
         con.execute(SCHEMA_SQL)
+        con.execute(MIGRATIONS_SQL)
         con.execute(VIEWS_SQL)
     return con
 

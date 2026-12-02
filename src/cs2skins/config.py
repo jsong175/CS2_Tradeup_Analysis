@@ -7,6 +7,7 @@ in one place in the data lineage.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -48,10 +49,25 @@ class VenueFees:
     listing_cap_usd: float | None = None
     trade_hold_days: int = 0
     notes: str = ""
+    # Some venues round the fee up to a whole unit of their own currency
+    # (Skinport: the nearest eurocent, so at least 0.01 EUR). Zero = no rounding.
+    fee_increment: float = 0.0
+    source: str = ""
 
-    def net_sell(self, gross_price: float) -> float:
-        """What the seller actually receives for `gross_price`."""
-        return gross_price * (1.0 - self.seller_fee)
+    def net_sell(self, gross_price: float, usd_per_unit: float = 1.0) -> float:
+        """What the seller actually receives for `gross_price` (USD).
+
+        `usd_per_unit` is the venue currency's USD rate, needed only when the
+        venue rounds its fee in native units. On a 0.04 EUR sale a 12% fee
+        rounded up to the cent is 25% of the price, which is what makes
+        cent-priced outputs worth much less than the headline rate suggests.
+        """
+        fee = gross_price * self.seller_fee
+        if self.fee_increment > 0 and usd_per_unit > 0 and gross_price > 0:
+            step = self.fee_increment * usd_per_unit
+            # The 1e-9 keeps a fee that is already a whole step from rounding up.
+            fee = math.ceil(fee / step - 1e-9) * step
+        return max(gross_price - fee, 0.0)
 
     def gross_buy(self, ask_price: float) -> float:
         """What the buyer actually pays for an item listed at `ask_price`."""
@@ -117,6 +133,27 @@ class Config:
     def fair_value(self) -> dict[str, Any]:
         return self.fees_raw["fair_value"]
 
+    @property
+    def evaluate(self) -> dict[str, Any]:
+        return self.settings.get("evaluate", {})
+
+    @property
+    def min_outcome_sales(self) -> int:
+        """Sale-count floor for an outcome; one number shared with fair value."""
+        override = self.evaluate.get("min_outcome_sales")
+        if override is not None:
+            return int(override)
+        return int(self.fair_value.get("min_sale_count", 5))
+
+    @property
+    def site_dir(self) -> Path:
+        rel = self.settings.get("site", {}).get("dir", "site")
+        return (self.root / rel).resolve()
+
+    @property
+    def fees_version(self) -> str:
+        return str(self.fees_raw.get("version", ""))
+
     def venue_settings(self, name: str) -> dict[str, Any]:
         return self.settings["venues"].get(name, {})
 
@@ -166,6 +203,8 @@ def _venue_fees(name: str, raw: dict[str, Any]) -> VenueFees:
         confirmed=bool(raw.get("confirmed", False)),
         listing_cap_usd=raw.get("listing_cap_usd"),
         trade_hold_days=int(raw.get("trade_hold_days", 0) or 0),
+        fee_increment=float(raw.get("fee_increment", 0) or 0),
+        source=(raw.get("source") or "").strip(),
         notes=(raw.get("notes") or "").strip(),
     )
 

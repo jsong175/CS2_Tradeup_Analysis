@@ -31,17 +31,11 @@ venues:
     # Static JSON on GitHub; pulled once per metadata refresh, not per item.
     requests_per_minute: 30
 
-  steam:
-    enabled: true
-    # Steam allows roughly 15-20 requests/minute per IP and answers 429 with a
-    # bare `null`. 12/min is deliberately under the limit; a 3,000-item pass
-    # takes about 4 hours, which SCOPE.md accepts.
-    requests_per_minute: 12
-    currency_id: 1             # 1 = USD
-    endpoints:
-      priceoverview: https://steamcommunity.com/market/priceoverview/
-      itemordershistogram: https://steamcommunity.com/market/itemordershistogram/
-      pricehistory: https://steamcommunity.com/market/pricehistory/
+  # Steam Community Market is deliberately absent (decision 2026-11-09, see
+  # docs/SCOPE.md). Its market endpoints block the IP for hours after roughly
+  # 200 to 300 requests, and wallet-only payout is not a cash price. The client
+  # was removed; per CLAUDE.md, never add Steam market requests back. The
+  # measurements are in docs/DATA_NOTES.md.
 
   skinport:
     enabled: true
@@ -56,11 +50,27 @@ venues:
 
   csfloat:
     enabled: true              # skipped automatically when CSFLOAT_API_KEY is unset
+    # One request per name, and the key allows 500 requests per 24 hours
+    # (x-ratelimit-limit header, verified 2026-11-10). A full pass over the
+    # universe would take 16 days, so per SCOPE/CLAUDE the pass is bounded:
+    #   * every high-tier name (CSFloat is its only executable reference) once a
+    #     day, then
+    #   * a rotating sample of mid-tier names so Skinport vs CSFloat covers the
+    #     mid tier in about three weeks for the Phase 2 diagnostic.
+    # Cheap-tier names are never requested: CSFloat has few sales there and
+    # Skinport already covers it. Four refresh runs a day at 120 requests each
+    # stay under the quota with a little headroom.
     requests_per_minute: 20
+    max_requests_per_run: 120
+    quota_reserve: 20          # stop a run when x-ratelimit-remaining falls below this
+    high_tier_freshness_hours: 20
+    sample_tier: mid
+    sample_freshness_hours: 504   # three weeks
+    lookback_days: 30          # sales older than this do not enter the median
     currency: USD
     endpoints:
       listings: https://csfloat.com/api/v1/listings
-      # Per-item sales history path; confirm against current API docs.
+      # Verified 2026-11-10: returns the 40 most recent sales for the name.
       sales: https://csfloat.com/api/v1/history/{market_hash_name}/sales
 
 fx:
@@ -85,8 +95,8 @@ universe:
 
   # Variants to price. StatTrak is included because the SCOPE collection plan
   # says "normal and StatTrak". Souvenir inputs became legal on 21 May 2026 but
-  # are off by default: they would add roughly 7k names to the Steam pass and
-  # whether souvenir contracts are in scope is still an open question.
+  # are off by default: they would add roughly 7k names to the per-item CSFloat
+  # pass and whether souvenir contracts are in scope is still an open question.
   variants:
     normal: true
     stattrak: true
@@ -100,3 +110,102 @@ universe:
   # Collections whose weapon-skin membership cannot be resolved are reported,
   # never silently dropped.
   strict: false
+
+# Phase 1: the contract evaluator. Thresholds live here, never in code.
+evaluate:
+  variants:
+    normal: true
+    stattrak: true             # the config flag CLAUDE.md asks for; thinner markets
+  input_rarities: [Mil-Spec Grade, Restricted, Classified]
+
+  # Bulk prices are per wear name, not per float, so each input wear is
+  # evaluated at one representative float: this fraction of the way through the
+  # wear tier, after clipping the tier to the skin's own float range.
+  # 0.5 = midpoint. 0 would assume the best float in the tier, 1 the worst.
+  representative_float_position: 0.5
+
+  # Input candidates per pool are cut to the items no other item in the pool
+  # beats on both price and normalized float. This is what keeps two-collection
+  # enumeration in the hundreds of thousands instead of the tens of millions.
+  require_completed_sales: true   # a listing-only price never enters a contract
+  min_input_sales: 10             # 30-day sales of an input: you must buy up to 10
+  min_outcome_sales: null         # null = fair_value.min_sale_count in fees.yaml
+
+  # Pools that the metadata lists but that are assumed not to be tradeable.
+  # "Limited Edition Item" is the Armory limited-edition set: four unrelated
+  # skins grouped by the API, which priced as a risk-free +190% contract on
+  # 2026-12-02. A live market does not leave that standing, so the pool is
+  # treated as invalid until a real contract proves otherwise.
+  exclude_collections:
+    - id: collection-set-xpshop-wpn-01
+      reason: Armory limited-edition items; assumed not valid trade-up inputs
+
+  # Filter, then rank (SCOPE.md "How to rank").
+  prob_profit_floor: 0.30
+  # Buyability. A 30-day sale median can sit below every current listing, and
+  # then the modeled cost is not a price anyone can pay today. A contract is
+  # dropped when an input has no listing, or when its inputs at today's lowest
+  # asks cost more than this fraction above the modeled cost. null disables.
+  max_ask_premium: 0.10
+
+  # What gets written to contract_evaluations each day: every single-pool
+  # contract's best version is not enough for Phase 3, so all contracts with a
+  # positive point EV that clear the liquidity floors are kept, best first, up
+  # to this many. Contracts below the P(profit) floor are stored but unranked.
+  max_stored: 8000
+  max_stored_per_family: 12       # family = same variant, rarity and collections
+
+  monte_carlo:
+    draws: 10000
+    seed: 20261202
+    # Log SD of one sale around the median, from the cheapest sale in the
+    # window: ln(median / min) / E[max of n standard normals]. Only the lower
+    # half of the range is used because the upper half is sticker and pattern
+    # premium a generic copy does not earn.
+    default_sigma: 0.25           # when the window has no usable minimum
+    max_sigma: 0.60
+    ev_interval: [0.05, 0.95]
+
+  # CSFloat top-up: after ranking, the input and outcome names of the best
+  # contracts are queued so the cheaper-venue rule has two venues exactly where
+  # it changes the ranking. Spent after the high-tier pass, before the mid-tier
+  # sample. Never a full-universe pass.
+  csfloat_topup:
+    contracts: 40
+    freshness_hours: 72
+
+# Phase 2: pricing validation.
+validation:
+  min_sales_for_fit: 5            # both venues need this many sales to enter a fit
+  reference_min_sales: 60         # 30-day sales for a median to count as "the price"
+  noise_floor_ratio: 1.5          # a median is good enough within this multiple of the floor
+  seed: 20261202
+
+# Phase 3: market dynamics.
+dynamics:
+  event_window_days: 7            # days either side of an event date
+  max_gap_days: 2                 # a longer hole in the data ends (censors) a spell
+  min_names_per_group: 20
+
+# Phase 4: optimizer.
+optimize:
+  budgets_usd: [10, 25, 50, 100, 250, 500]
+  min_target_probability: 0.1     # at least one input from the target's collection
+  # Keep w this far below the top of its wear segment. Input floats are
+  # representative, not measured, so a mix that lands 0.0001 under a wear
+  # boundary on paper will cross it with real items.
+  w_margin: 0.005
+
+# Phase 5: static dashboard.
+site:
+  dir: site
+  max_contracts: 300
+  max_per_family: 2
+  stale_after_hours: 36
+  # Venues whose per-item prices are left out of the published files. CSFloat's
+  # terms of service (2026-05-12) license its data for personal use and forbid
+  # distributing it, so only this project's own contract-level figures are
+  # published for names priced there. Skinport's API docs and terms say nothing
+  # either way. See docs/PRICING_VALIDATION.md.
+  withhold_item_prices: [csfloat]
+  history_days: 30

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cs2skins"
 version = "0.1.0"
-description = "CS2 skin economy: trade-up evaluator and market dynamics (data foundation)"
+description = "CS2 skin economy: trade-up evaluator and market dynamics"
 requires-python = ">=3.11"
 dependencies = [
     "pandas>=2.1",
@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+notebooks = ["matplotlib>=3.8", "nbformat>=5.9", "nbclient>=0.9", "ipykernel>=6.0"]
 
 [project.scripts]
 cs2skins = "cs2skins.cli:main"

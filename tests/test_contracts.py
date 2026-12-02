@@ -143,6 +143,18 @@ def test_the_same_raw_float_normalizes_differently_on_two_skins():
     assert wide == pytest.approx(0.125)
 
 
+def test_scope_float_example_tight_cap_is_a_worse_input_than_it_looks():
+    """SCOPE.md's worked example: a 0.01 float on a skin capped at 0.00 to 0.08
+    normalizes to 0.125, which is a WORSE input than a 0.05 float on a 0.00 to
+    1.00 skin (0.05). Tightly capped skins that look Factory New contribute far
+    less than their raw float suggests."""
+    tight = normalize_float(0.01, 0.00, 0.08)
+    loose = normalize_float(0.05, 0.00, 1.00)
+    assert tight == pytest.approx(0.125)
+    assert loose == pytest.approx(0.05)
+    assert tight > loose  # higher normalized float = worse input
+
+
 def test_raw_average_and_normalized_average_differ():
     """Averaging raw floats is the pre-October-2025 formula and is wrong."""
     inputs = [

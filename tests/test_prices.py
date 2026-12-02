@@ -1,7 +1,7 @@
 """Venue parsers and the fair-value rule, on fixtures rather than live APIs.
 
-The Skinport and Steam fixtures are trimmed copies of real responses captured on
-2026-11-08, so the parsers are pinned to shapes that actually occurred.
+The Skinport fixtures are trimmed copies of real responses captured on
+2026-11-08, so the parser is pinned to shapes that actually occurred.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ import pytest
 
 from cs2skins import db
 from cs2skins.config import load_config
-from cs2skins.prices import skinport, steam
-from cs2skins.prices.base import Kind, Stat, write_observations
+from cs2skins.prices import skinport
+from cs2skins.prices.base import Kind, PriceObservation, Stat, write_observations
 from cs2skins.transform import build_fair_value
 
 OBSERVED_AT = datetime(2026, 11, 8, 12, 0, 0)
@@ -101,67 +101,6 @@ def test_skinport_items_parse_as_listings_not_sales():
     assert all(o.market_hash_name != "Sticker Slab | Hot Wings" for o in observations)
 
 
-# ---- Steam ----------------------------------------------------------------
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("$23.45", 23.45),
-        ("$1,234.56", 1234.56),
-        ("$0.03", 0.03),
-        ("23,45€", 23.45),
-        ("1.234,56€", 1234.56),
-        (None, None),
-        ("", None),
-        ("--", None),
-    ],
-)
-def test_steam_money_parsing(raw, expected):
-    result = steam.parse_money(raw)
-    if expected is None:
-        assert result is None
-    else:
-        assert result == pytest.approx(expected)
-
-
-def test_steam_priceoverview_splits_ask_from_sale():
-    """lowest_price is an ask; median_price is completed sales over 24h.
-
-    Keeping them distinct is what lets the fair-value rule prefer sales, per
-    SCOPE.md rule 1.
-    """
-    payload = {
-        "success": True,
-        "lowest_price": "$24.99",
-        "volume": "1,234",
-        "median_price": "$23.45",
-    }
-    observations = steam.parse_priceoverview(
-        payload, "AK-47 | Redline (Field-Tested)", OBSERVED_AT
-    )
-    by_kind = {o.kind: o for o in observations}
-    assert by_kind[Kind.COMPLETED_SALE].stat is Stat.MEDIAN
-    assert by_kind[Kind.COMPLETED_SALE].price_native == pytest.approx(23.45)
-    assert by_kind[Kind.COMPLETED_SALE].sale_count == 1234
-    assert by_kind[Kind.LISTING].stat is Stat.LOWEST_ASK
-    assert by_kind[Kind.LISTING].price_native == pytest.approx(24.99)
-    assert all(o.currency == "USD" for o in observations)
-
-
-def test_steam_unsuccessful_payload_yields_nothing():
-    assert steam.parse_priceoverview({"success": False}, "x", OBSERVED_AT) == []
-    assert steam.parse_priceoverview({}, "x", OBSERVED_AT) == []
-    # A rate-limited Steam response is a bare null.
-    assert steam.parse_priceoverview(None, "x", OBSERVED_AT) == []
-
-
-def test_steam_item_with_no_sales_still_gives_an_ask():
-    payload = {"success": True, "lowest_price": "$0.05"}
-    observations = steam.parse_priceoverview(payload, "cheap", OBSERVED_AT)
-    assert len(observations) == 1
-    assert observations[0].kind is Kind.LISTING
-
-
 # ---- fair value -----------------------------------------------------------
 
 @pytest.fixture
@@ -197,14 +136,35 @@ class _Fx:
         return {"USD": 1.0, "EUR": 1.12, "CNY": 0.14}.get(currency)
 
 
-def test_cheap_item_is_priced_off_steam(pipeline):
-    """Under about $5 the fair-value rule uses the Steam median sale."""
+def _sale(venue: str, name: str, median_usd: float, count: int,
+          low: float | None = None, high: float | None = None) -> list[PriceObservation]:
+    """Completed-sale median (plus optional min/max) for a USD venue."""
+    common = dict(market_hash_name=name, venue=venue, observed_at=OBSERVED_AT,
+                  kind=Kind.COMPLETED_SALE, currency="USD", sale_count=count,
+                  window_days=None)
+    rows = [PriceObservation(stat=Stat.MEDIAN, price_native=median_usd, **common)]
+    if low is not None and high is not None:
+        rows.append(PriceObservation(stat=Stat.MIN, price_native=low, **common))
+        rows.append(PriceObservation(stat=Stat.MAX, price_native=high, **common))
+    return rows
+
+
+def test_cheap_item_is_priced_off_skinport(pipeline):
+    """Under about $5 the fair-value rule uses the Skinport median sale."""
     cfg, con = pipeline
     _seed_universe(con, [("Cheap | Thing (Field-Tested)", False)])
 
-    observations = steam.parse_priceoverview(
-        {"success": True, "median_price": "$2.50", "lowest_price": "$2.90", "volume": "900"},
-        "Cheap | Thing (Field-Tested)",
+    observations = skinport.parse_sales_history(
+        [
+            {
+                "market_hash_name": "Cheap | Thing (Field-Tested)",
+                "currency": "EUR",
+                "last_30_days": {
+                    "min": 1.50, "max": 3.00, "avg": 2.10,
+                    "median": 2.00, "volume": 900,
+                },
+            }
+        ],
         OBSERVED_AT,
     )
     write_observations(cfg, con, observations, ingest_id=None, fx=_Fx())
@@ -219,11 +179,12 @@ def test_cheap_item_is_priced_off_steam(pipeline):
     ).fetchone()
     tier, sell_venue, gross, net, buy, sale_count, confidence, listing, thin = row
     assert tier == "cheap"
-    assert sell_venue == "steam"
-    assert gross == pytest.approx(2.50)
-    # Steam takes about 15%, so the output is worth less than the headline.
-    assert net == pytest.approx(2.50 * (1 - cfg.fees("steam").seller_fee))
-    assert buy == pytest.approx(2.50)
+    assert sell_venue == "skinport"
+    assert gross == pytest.approx(2.00 * 1.12)
+    # Skinport withholds a seller fee, so the output is worth less than the headline.
+    assert net == pytest.approx(cfg.fees("skinport").net_sell(gross))
+    assert net < gross
+    assert buy == pytest.approx(gross)
     assert sale_count == 900
     assert confidence == "high"
     assert listing is False
@@ -243,17 +204,8 @@ def test_mid_tier_item_is_priced_off_skinport_in_usd(pipeline):
         ingest_id=None,
         fx=_Fx(),
     )
-    write_observations(
-        cfg,
-        con,
-        steam.parse_priceoverview(
-            {"success": True, "median_price": "$30.00", "volume": "40"},
-            name,
-            OBSERVED_AT,
-        ),
-        ingest_id=None,
-        fx=_Fx(),
-    )
+    # A legacy Steam observation (the venue is reference-only since 2026-11-09).
+    write_observations(cfg, con, _sale("steam", name, 30.00, 40), ingest_id=None, fx=_Fx())
 
     report = build_fair_value(cfg, con, OBSERVED_AT.date())
     assert report.rows_written == 1
@@ -264,15 +216,125 @@ def test_mid_tier_item_is_priced_off_skinport_in_usd(pipeline):
     ).fetchone()
 
     assert tier == "mid"
+    # Steam never becomes the venue, even when it has the only other price.
     assert sell_venue == "skinport"
     # The 30-day window is preferred over 24h/7d/90d.
     assert gross == pytest.approx(23.09 * 1.12)
-    assert net == pytest.approx(gross * (1 - cfg.fees("skinport").seller_fee))
+    assert net == pytest.approx(cfg.fees("skinport").net_sell(gross))
     # (max - min) / median over the 30-day window.
     assert dispersion == pytest.approx((485.0 - 13.33) / 23.09)
-    # Steam is the cross-check at this tier, carried but not used for value.
-    assert cross_venue == "steam"
+    # Steam is not a cross-check any more; its median is carried for the record only.
+    assert cross_venue is None
     assert steam_median == pytest.approx(30.00)
+
+
+def test_two_venues_are_not_blended_each_side_takes_one(pipeline):
+    """SCOPE rule 6 (2026-12-02): no cross-venue median.
+
+    The input is priced at the cheaper venue's buy price and the output at the
+    lower of the two venue nets, each venue at its own fee. Both venues'
+    medians stay on the row, the chosen venue is recorded per side, and volume
+    still adds across venues.
+    """
+    cfg, con = pipeline
+    name = "Two | Venues (Field-Tested)"
+    _seed_universe(con, [(name, False)])
+    write_observations(cfg, con, _sale("csfloat", name, 50.00, 12, 45.0, 55.0),
+                       ingest_id=None, fx=_Fx())
+    write_observations(cfg, con, _sale("skinport", name, 40.00, 30, 30.0, 50.0),
+                       ingest_id=None, fx=_Fx())
+
+    report = build_fair_value(cfg, con, OBSERVED_AT.date())
+    assert report.rows_written == 1
+    assert report.two_venue == 1
+
+    (buy_venue, buy, sell_venue, gross, net, fee, count, sell_count, low,
+     dispersion, compared, cs_median, sp_median, confidence) = con.execute(
+        "SELECT buy_venue, buy_price_usd, sell_venue, sell_gross_usd, sell_net_usd, "
+        "       seller_fee, sale_count, sell_sale_count, sell_low_usd, "
+        "       price_dispersion, venues_compared, csfloat_median_usd, "
+        "       skinport_median_usd, confidence FROM fair_value"
+    ).fetchone()
+    cs, sp = cfg.fees("csfloat"), cfg.fees("skinport")
+    # Skinport is cheaper to buy on and also nets less, so it takes both sides.
+    assert buy_venue == "skinport"
+    assert buy == pytest.approx(sp.gross_buy(40.0))
+    assert sell_venue == "skinport"
+    assert gross == pytest.approx(40.0)
+    assert net == pytest.approx(min(cs.net_sell(50.0), sp.net_sell(40.0)))
+    assert fee == pytest.approx(1 - sp.net_sell(40.0) / 40.0)
+    assert count == 42                 # liquidity is the whole market
+    assert sell_count == 30            # the sales behind the price actually used
+    assert low == pytest.approx(30.0)
+    assert dispersion == pytest.approx((50 - 30) / 40)
+    assert compared == 2
+    assert (cs_median, sp_median) == (pytest.approx(50.0), pytest.approx(40.0))
+    assert confidence == "high"
+
+
+def test_the_sides_can_land_on_different_venues(pipeline):
+    """Cheaper to buy on CSFloat, yet Skinport's 12% fee makes its net lower."""
+    cfg, con = pipeline
+    name = "Split | Sides (Field-Tested)"
+    _seed_universe(con, [(name, False)])
+    write_observations(cfg, con, _sale("csfloat", name, 50.00, 12), ingest_id=None, fx=_Fx())
+    write_observations(cfg, con, _sale("skinport", name, 52.00, 30), ingest_id=None, fx=_Fx())
+
+    build_fair_value(cfg, con, OBSERVED_AT.date())
+    buy_venue, buy, sell_venue, net = con.execute(
+        "SELECT buy_venue, buy_price_usd, sell_venue, sell_net_usd FROM fair_value"
+    ).fetchone()
+    cs, sp = cfg.fees("csfloat"), cfg.fees("skinport")
+    assert sp.net_sell(52.0) < cs.net_sell(50.0)      # the premise of the test
+    assert (buy_venue, sell_venue) == ("csfloat", "skinport")
+    assert buy == pytest.approx(cs.gross_buy(50.0))
+    assert net == pytest.approx(sp.net_sell(52.0))
+
+
+def test_choose_venues_is_pure_and_honours_the_output_rule():
+    from cs2skins.transform import VenueQuote, choose_venues
+
+    quotes = [
+        VenueQuote("csfloat", gross=50.0, net=49.0, buy=50.0, kind="completed_sale", sale_count=4),
+        VenueQuote("skinport", gross=40.0, net=35.2, buy=40.0, kind="completed_sale", sale_count=9),
+    ]
+    lower = choose_venues(quotes, "lower_net")
+    assert (lower.buy.venue, lower.sell.venue, lower.sale_count) == ("skinport", "skinport", 13)
+    best = choose_venues(quotes, "best_net")
+    assert (best.buy.venue, best.sell.venue) == ("skinport", "csfloat")
+    # One venue available: that venue is the price on both sides.
+    alone = choose_venues(quotes[:1])
+    assert (alone.buy.venue, alone.sell.venue, alone.compared) == ("csfloat", "csfloat", 1)
+    assert choose_venues([]) is None
+    with pytest.raises(ValueError):
+        choose_venues(quotes, "median")
+
+
+def test_listing_only_venue_does_not_dilute_a_venue_with_sales(pipeline):
+    """A venue that only has an ask is ignored when another venue has a sale."""
+    cfg, con = pipeline
+    name = "Mixed | Thing (Field-Tested)"
+    _seed_universe(con, [(name, False)])
+    write_observations(cfg, con, _sale("csfloat", name, 50.00, 12), ingest_id=None, fx=_Fx())
+    write_observations(
+        cfg, con,
+        skinport.parse_items(
+            [{"market_hash_name": name, "currency": "EUR", "min_price": 10.0,
+              "median_price": 12.0, "mean_price": 12.0, "max_price": 15.0, "quantity": 5}],
+            OBSERVED_AT,
+        ),
+        ingest_id=None, fx=_Fx(),
+    )
+
+    build_fair_value(cfg, con, OBSERVED_AT.date())
+    sell_venue, gross, used_listing, lowest_ask = con.execute(
+        "SELECT sell_venue, sell_gross_usd, used_listing, lowest_ask_usd FROM fair_value"
+    ).fetchone()
+    assert sell_venue == "csfloat"
+    assert gross == pytest.approx(50.0)
+    assert used_listing is False
+    # The ask is still carried as a cross-check.
+    assert lowest_ask == pytest.approx(10.0 * 1.12)
 
 
 def test_listing_only_item_is_flagged_low_confidence(pipeline):
@@ -348,25 +410,39 @@ def test_phase_ambiguous_name_is_capped_at_medium_confidence(pipeline):
     assert "Doppler" in notes
 
 
-def test_unconfirmed_fees_are_recorded_on_every_row(pipeline):
-    """config/fees.yaml marks every fee unconfirmed, and rows must say so."""
+def test_fee_confirmation_is_recorded_on_every_row(pipeline):
+    """A row is fee_confirmed only when every fee behind it is confirmed."""
     cfg, con = pipeline
-    _seed_universe(con, [("Cheap | Thing (Field-Tested)", False)])
-    write_observations(
-        cfg,
-        con,
-        steam.parse_priceoverview(
-            {"success": True, "median_price": "$1.00", "volume": "500"},
-            "Cheap | Thing (Field-Tested)",
-            OBSERVED_AT,
-        ),
-        ingest_id=None,
-        fx=_Fx(),
-    )
-    report = build_fair_value(cfg, con, OBSERVED_AT.date())
-    (fee_confirmed,) = con.execute("SELECT fee_confirmed FROM fair_value").fetchone()
-    assert fee_confirmed is False
-    assert any("unconfirmed" in w for w in report.warnings)
+    confirmed = "Confirmed | Venue (Field-Tested)"
+    unconfirmed = "Unconfirmed | Venue (Field-Tested)"
+    _seed_universe(con, [(confirmed, False), (unconfirmed, False)])
+    # Skinport's fee was confirmed against its own page on 2026-12-02;
+    # CSFloat's was not (its terms give only a 5% ceiling).
+    assert cfg.fees("skinport").confirmed is True
+    assert cfg.fees("csfloat").confirmed is False
+    write_observations(cfg, con, _sale("skinport", confirmed, 20.00, 50), ingest_id=None, fx=_Fx())
+    write_observations(cfg, con, _sale("csfloat", unconfirmed, 20.00, 50), ingest_id=None, fx=_Fx())
+
+    build_fair_value(cfg, con, OBSERVED_AT.date())
+    flags = dict(con.execute(
+        "SELECT market_hash_name, fee_confirmed FROM fair_value"
+    ).fetchall())
+    assert flags == {confirmed: True, unconfirmed: False}
+
+
+def test_a_fee_rounded_up_to_the_cent_bites_on_cent_priced_items():
+    """Skinport rounds its fee up to the eurocent, so the minimum fee is 0.01."""
+    load_config.cache_clear()
+    sp = load_config().fees("skinport")
+    assert sp.fee_increment == pytest.approx(0.01)
+    # 8% of 0.04 is 0.0032, charged as 0.01: a quarter of the price.
+    assert sp.net_sell(0.04) == pytest.approx(0.03)
+    # A fee that is already a whole cent is not rounded further.
+    assert sp.net_sell(1.00) == pytest.approx(0.92)
+    # Rounding happens in the venue's currency: one eurocent is 1.12 US cents.
+    assert sp.net_sell(0.0448, usd_per_unit=1.12) == pytest.approx(0.0448 - 0.0112)
+    # On a normal price the rounding is noise.
+    assert sp.net_sell(100.0) == pytest.approx(92.0)
 
 
 def test_observations_are_idempotent(pipeline):
@@ -427,9 +503,13 @@ def test_observations_outside_the_lookback_are_ignored(pipeline):
     write_observations(
         cfg,
         con,
-        steam.parse_priceoverview(
-            {"success": True, "median_price": "$2.00", "volume": "100"}, name, stale
-        ),
+        [
+            PriceObservation(
+                market_hash_name=name, venue="skinport", observed_at=stale,
+                kind=Kind.COMPLETED_SALE, stat=Stat.MEDIAN, price_native=2.00,
+                currency="EUR", sale_count=100, window_days=30,
+            )
+        ],
         ingest_id=None,
         fx=_Fx(),
     )

@@ -17,6 +17,7 @@ pass is two requests and the rate limiter is set to 1/min.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import duckdb
@@ -27,6 +28,8 @@ from ..ingest import record_ingest
 from .base import Kind, PriceObservation, SnapshotResult, Stat, write_observations
 
 VENUE = "skinport"
+
+log = logging.getLogger("cs2skins.prices.skinport")
 
 # Which sales windows to keep. 30d matches the fair-value lookback in fees.yaml;
 # the others give Phase 2 something to measure drift against.
@@ -208,9 +211,18 @@ def snapshot(
         observations = parser(payload, observed_at, wanted)
         returned.update(o.market_hash_name for o in observations)
         result.observations += len(observations)
-        result.inserted += write_observations(
+        log.info(
+            "skinport: %s -> %d rows in payload, %d observations for %d wanted names; writing",
+            which,
+            len(payload) if isinstance(payload, list) else 0,
+            len(observations),
+            len(wanted) if wanted else 0,
+        )
+        inserted = write_observations(
             cfg, con, observations, ingest_id=ingest_id, fx=fx
         )
+        result.inserted += inserted
+        log.info("skinport: %s -> %d new observations written", which, inserted)
 
     result.names_returned = len(returned)
     return result

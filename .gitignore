@@ -6,6 +6,9 @@
 data/*
 !data/.gitkeep
 
+# Logs (the Steam client is gone; its log is not history worth keeping)
+*.log
+
 # Python
 .venv/
 venv/

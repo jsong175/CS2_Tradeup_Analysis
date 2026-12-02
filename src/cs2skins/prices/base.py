@@ -31,6 +31,10 @@ class Kind(str, Enum):
     COMPLETED_SALE = "completed_sale"
     LISTING = "listing"
     BUY_ORDER = "buy_order"
+    # A venue's own model estimate for the generic item (CSFloat's base_price,
+    # float- and sticker-neutral). Stored for Phase 2 comparison; the
+    # fair-value rule never reads it.
+    REFERENCE_MODEL = "reference_model"
 
 
 class Stat(str, Enum):

@@ -1,35 +1,27 @@
 # Venue fees and trading frictions. Never hard-code these in code.
 #
-# STATUS: the numbers below are the rough figures quoted in docs/SCOPE.md and
-# are NOT yet confirmed against each venue's own fee page. That confirmation is
-# an open question in SCOPE.md. `confirmed: false` marks every unverified value,
-# and the pipeline stamps fee_confirmed on every fair-value row so no downstream
+# STATUS (checked 2026-12-02 against each venue's own pages, details in
+# docs/PRICING_VALIDATION.md): only Skinport's seller fee could be confirmed
+# from a current first-party page. Every other value is `confirmed: false`, and
+# the pipeline stamps fee_confirmed on every fair-value row so no downstream
 # analysis can silently treat a guess as a fact.
 #
 # seller_fee  : fraction withheld from the seller on a completed sale.
 #               An output is valued at price * (1 - seller_fee).
 # buyer_fee   : fraction added on top of the ask when buying.
 #               An input is valued at price * (1 + buyer_fee).
-# executable  : true  = a US user can actually transact here, so it may enter EV.
+# fee_increment : the venue rounds its fee UP to this many units of its own
+#               currency, so it is also the minimum fee. Omit for no rounding.
+# executable  : true  = a US user can transact here for cash, so it may enter EV.
 #               false = reference / benchmark price only, never a value in EV.
+# trade_hold_days : hold on items bought here before they can be used in a
+#               contract. Unconfirmed for every venue (SCOPE.md open question);
+#               0 until measured.
+# source      : the first-party page a confirmed value was read from.
 
-version: 2026-11-08
+version: 2026-12-02
 
 venues:
-  steam:
-    display_name: Steam Community Market
-    currency: USD
-    seller_fee: 0.15
-    buyer_fee: 0.0
-    executable: true
-    confirmed: false
-    listing_cap_usd: 2000      # items above this have no Steam price at all
-    trade_hold_days: 7         # purchased items are locked for 7 days
-    payout: wallet_funds       # not withdrawable; a real cost not in the fee
-    notes: >
-      Prices by item name only. Float, pattern and Doppler phase are invisible,
-      so a Steam price for a phase-ambiguous name is not variant-level.
-
   csfloat:
     display_name: CSFloat
     currency: USD
@@ -39,29 +31,46 @@ venues:
     confirmed: false
     trade_hold_days: 0
     notes: >
-      Some sources quote up to 8% depending on seller tier. Float-aware, and
-      sales history carries the float, so this is the variant-level source.
+      NOT confirmed. The terms of service (last updated 2026-05-12) state only
+      a ceiling: "a fee of up to 5.0% of the final sale price". The 2% figure
+      comes from a 2021 CSFloat blog post and no current fee page was found.
+      The terms do confirm buyers pay no transaction fee, and that sale
+      proceeds are held about 8 days (Steam trade protection). A withdrawal
+      fee of 0.5 to 2.5% was announced in 2021 and is not modeled. If the true
+      fee is 5%, every CSFloat net is 3 points too high.
 
   skinport:
     display_name: Skinport
     currency: EUR
-    seller_fee: 0.12            # conservative end of the 6-12% tier range
+    seller_fee: 0.08
+    buyer_fee: 0.0
+    fee_increment: 0.01         # "always rounded up to the nearest Eurocent"
+    executable: true
+    confirmed: true
+    source: https://skinport.com/faq/sales-fee
+    trade_hold_days: 0
+    notes: >
+      Confirmed 2026-12-02: "The regular sales fee is 8% of the selling
+      price", rounded up to the cent, VAT included. It was 12% until
+      2025-07-18, which is the figure this file used before. Items above
+      1000 EUR pay 6% and private sales 2%; neither is modeled, so nets above
+      1000 EUR are slightly conservative. No buyer fee is mentioned on the
+      fee page or in the terms; an explicit "no buyer fee" statement was not
+      found, so buyer_fee 0 is the one unverified part of this profile.
+
+  dmarket:
+    display_name: DMarket
+    currency: USD
+    seller_fee: 0.10            # top of the published 2% to 10% range
     buyer_fee: 0.0
     executable: true
     confirmed: false
     trade_hold_days: 0
     notes: >
-      Seller fee falls to about 6% at high volume tiers. The pessimistic 12% is
-      the default so EV is not flattered by a tier the owner does not have.
-
-  dmarket:
-    display_name: DMarket
-    currency: USD
-    seller_fee: 0.07            # conservative end of the 5-7% range
-    buyer_fee: 0.0
-    executable: true
-    confirmed: false
-    trade_hold_days: 0
+      DMarket's fee page (edited 2026-03-02) gives 2% for liquid CS2 skins
+      and up to 10% for illiquid ones, set per item and shown only when
+      listing. A flat value is therefore an approximation, so this stays
+      unconfirmed at the conservative end. No client yet, so it enters no EV.
 
   buff163:
     display_name: Buff163
@@ -72,30 +81,65 @@ venues:
     confirmed: false
     notes: >
       Largest transaction volume of any CS2 market, so it is the benchmark and
-      a leading indicator. Must never enter EV for a US user.
+      a leading indicator. Must never enter EV for a US user. No client yet.
+      An official but undated notice (buff.163.com/news/87397) cuts the seller
+      fee from 2.5% to 1.5% with a 1% withdrawal fee; third-party sites still
+      quote 2.5% or 3%. Unresolved, and irrelevant to EV.
+
+  steam:
+    display_name: Steam Community Market
+    currency: USD
+    seller_fee: 0.15
+    buyer_fee: 0.0
+    executable: false           # NOT a price source since 2026-11-09
+    confirmed: false
+    listing_cap_usd: 2000
+    trade_hold_days: 7
+    notes: >
+      Kept only so the 406 names sampled on 2026-11-08/09 stay interpretable as
+      a reference. Wallet-only payout, so not a cash price; market endpoints
+      block the IP for hours after a few hundred requests. The client has been
+      removed and per CLAUDE.md must not come back. Measured Steam/Skinport
+      premium: about 1.8x under $0.50, 1.25x above $5 (docs/DATA_NOTES.md).
 
 # Fair-value rule from docs/SCOPE.md. Tiers are evaluated in order; the first
 # whose upper bound covers the item's reference price wins.
+#
+# Within a tier the listed venues are compared, never blended (decision
+# 2026-12-02, SCOPE.md rule 6, replaces the cross-venue median). Each venue's
+# net and buy price are computed at that venue's own fee, then an input is
+# priced at the cheaper venue's buy price and an output by `output_rule`. Only
+# venues with a completed sale in the lookback window are compared. With one
+# venue available, that venue is the price. The venue used is on the row.
 fair_value:
+  # lower_net : value an output at the LOWER of the venue nets (conservative).
+  # best_net  : value it at the higher net, where a seller would actually list.
+  # Phase 2 (docs/PRICING_VALIDATION.md) measured CSFloat's raw sale median
+  # against its own base_price to settle this; the result is recorded there.
+  output_rule: lower_net
+
   tiers:
     - name: cheap
       max_usd: 5.0
-      sell_venues: [steam]
-      buy_venues: [steam]
-      cross_check: [csfloat, skinport, buff163]
-      rationale: Deep volume, casual buyers, fees small in absolute terms.
+      sell_venues: [skinport, csfloat]
+      buy_venues: [skinport, csfloat]
+      cross_check: [buff163]
+      rationale: >
+        Bulk data, and cash prices consistent with the output side. The lowest
+        listing on the same venue is carried in lowest_ask_usd as the other
+        cross-check.
     - name: mid
       max_usd: 200.0
       sell_venues: [csfloat, skinport]
       buy_venues: [csfloat, skinport]
-      cross_check: [steam, buff163]
-      rationale: Where a US trader actually sells; Steam ask is fee-inflated.
+      cross_check: [buff163]
+      rationale: Where a US trader actually sells.
     - name: high
       max_usd: null             # null = no upper bound
       sell_venues: [csfloat]
       buy_venues: [csfloat]
-      cross_check: [skinport, buff163]
-      rationale: Steam is capped or missing; variant-level pricing needed.
+      cross_check: [buff163]
+      rationale: Variant-level pricing needed; CSFloat sales carry the float.
 
   # A completed sale is always preferred to a listing. A listing may stand in
   # only when allow_listing_fallback is true, and it is flagged either way.
@@ -104,5 +148,8 @@ fair_value:
 
   # Quality floors. These do NOT drop rows; they set the confidence flags that
   # Phase 1 filters on, so the reasons stay visible in the data.
-  min_sale_count: 5            # sales in the lookback window
+  # Estimated in Phase 2 (2026-12-02, `cs2skins validate-prices`): a Skinport
+  # median of 8 or more sales sits within 1.5x of the noise floor; below 6 the
+  # typical error is 10% or more. Was a placeholder 5.
+  min_sale_count: 8            # sales in the lookback window
   lookback_days: 30

@@ -12,24 +12,40 @@ What the rule does, per market_hash_name per as-of date:
      completed-sale medians across executable venues, so no single venue
      decides which tier an item lands in; if no venue has a completed sale, the
      median of listing medians is used and the row is flagged.
-  3. Apply the tier's venue preference from config/fees.yaml to pick a sell
-     venue and a buy venue, in the order the config lists them.
-  4. Value an output at the sell venue's price net of its seller fee, and an
-     input at the buy venue's price plus its buyer fee. Those are two different
-     numbers for the same skin, and the gap is what kills marginal contracts.
+  3. Take the tier's venue list from config/fees.yaml and price each side on
+     ONE venue. Venues are never blended (decision 2026-12-02, SCOPE.md rule
+     6). Each venue's net (price less its seller fee) and buy price (price plus
+     its buyer fee) are computed first, then:
+       * an input is priced at the CHEAPER venue's buy price, because that is
+         where you would buy it;
+       * an output is priced at the LOWER of the venue nets
+         (`fair_value.output_rule: lower_net`), because CSFloat's raw sale
+         medians carry sticker and low-float premiums and the higher net would
+         systematically pick the inflated number. Phase 2 measured that
+         premium; the setting can be moved to `best_net` in config.
+     With one venue available, that venue is the price. The venue used on each
+     side is recorded on the row, next to both venues' medians.
+  4. Value an output at the chosen net sell price and an input at the chosen
+     buy price. Those are two different numbers for the same skin, and the gap
+     is what kills marginal contracts.
 
-     The buy price uses the completed-sale median, not the lowest ask, even
-     though the ask is literally what a buyer clicks. SCOPE.md rule 1 says the
+     The buy price uses completed-sale medians, not the lowest ask, even though
+     the ask is literally what a buyer clicks. SCOPE.md rule 1 says the
      cheapest ask is often stale or a manipulation and the last few sales are
      the price, and it would be too flattering to cost inputs at a stale ask
      while valuing outputs at a real sale. The lowest ask is stored alongside in
      `lowest_ask_usd` so Phase 2 can measure the gap rather than assume it.
-  5. Carry sale_count and a dispersion measure next to every price, plus the
-     best reference-venue (Buff163-style) price as a cross-check that never
-     enters the value itself.
+  5. Carry sale_count (summed across the venues with a completed sale, since
+     liquidity is the whole market) and the SELL venue's dispersion next to
+     every price, plus the best reference-venue price as a cross-check that
+     never enters the value itself.
   6. Flag everything that makes the number less trustworthy rather than
      dropping the row: thin volume, listing fallback, phase ambiguity, and
-     whether the fee used was confirmed against the venue's own page.
+     whether every fee used was confirmed against the venue's own page.
+
+Only executable venues (fees.yaml `executable: true`) can supply a value. Steam
+is marked reference-only there, so the 406 names it was sampled on before the
+2026-11-09 decision stay visible in `steam_median_usd` and can never enter EV.
 
 A row is never silently discarded for being low quality. Phase 1 filters on the
 flags, so the reasons stay visible in the data.
@@ -69,6 +85,7 @@ class FairValueReport:
     listing_fallback: int = 0
     thin_volume: int = 0
     phase_ambiguous: int = 0
+    two_venue: int = 0
     missing_usd: int = 0
     warnings: list[str] = field(default_factory=list)
 
@@ -83,7 +100,8 @@ class FairValueReport:
         return (
             f"{self.as_of}: {self.rows_written}/{self.names_in_universe} names priced "
             f"({coverage:.1f}%); tiers [{tiers}]; confidence [{conf}]; "
-            f"listing fallback {self.listing_fallback}, thin volume {self.thin_volume}"
+            f"listing fallback {self.listing_fallback}, thin volume {self.thin_volume}, "
+            f"two venues compared on {self.two_venue}"
         )
 
 
@@ -190,11 +208,11 @@ def _dispersion(row: pd.Series) -> float | None:
     stored so Phase 1 can propagate it through a Monte Carlo rather than
     pretending the price is a point.
     """
-    median = row.get("sale_median")
+    median_price = row.get("sale_median")
     low, high = row.get("sale_min"), row.get("sale_max")
-    if not median or median <= 0 or pd.isna(low) or pd.isna(high):
+    if not median_price or median_price <= 0 or pd.isna(low) or pd.isna(high):
         return None
-    return float(high - low) / float(median)
+    return float(high - low) / float(median_price)
 
 
 def _best_price(row: pd.Series) -> tuple[float | None, str]:
@@ -215,6 +233,135 @@ def _best_price(row: pd.Series) -> tuple[float | None, str]:
     return None, ""
 
 
+OUTPUT_RULES = ("lower_net", "best_net")
+
+
+@dataclass
+class VenueQuote:
+    """One venue's usable price for a name, with both sides already computed."""
+
+    venue: str
+    gross: float
+    net: float                 # gross less this venue's seller fee
+    buy: float                 # gross plus this venue's buyer fee
+    kind: str                  # completed_sale | listing
+    sale_count: int | None = None
+    dispersion: float | None = None
+    low: float | None = None   # cheapest sale in the window, for the spread
+    fee_confirmed: bool = False
+
+
+@dataclass
+class VenueChoice:
+    """The venue each side of a name is priced on, and what it was chosen from."""
+
+    quotes: list[VenueQuote]   # every venue that was compared
+    sell: VenueQuote
+    buy: VenueQuote
+    kind: str                  # completed_sale, or listing if every venue fell back
+    sale_count: int | None     # summed over the compared venues
+
+    @property
+    def compared(self) -> int:
+        return len(self.quotes)
+
+
+def venue_quotes(
+    cfg: Config,
+    group: pd.DataFrame,
+    venues: tuple[str, ...],
+    rates: dict[str, float] | None = None,
+) -> list[VenueQuote]:
+    """The listed venues that have a usable price, each at its own fee.
+
+    Venues with a completed sale are used; listing-only venues are used only
+    when no venue has a sale, and the result is then flagged as a listing.
+    """
+    candidates: list[VenueQuote] = []
+    for venue in venues:
+        if venue not in group.index:
+            continue
+        row = group.loc[venue]
+        price, kind = _best_price(row)
+        if price is None:
+            continue
+        fees = cfg.fees(venue)
+        count = row.get("sale_count")
+        spread = row.get("dispersion")
+        low = row.get("sale_min")
+        candidates.append(
+            VenueQuote(
+                venue=venue,
+                gross=price,
+                net=fees.net_sell(price, (rates or {}).get(fees.currency, 1.0)),
+                buy=fees.gross_buy(price),
+                kind=kind,
+                sale_count=None if count is None or pd.isna(count) else int(count),
+                dispersion=None if spread is None or pd.isna(spread) else float(spread),
+                low=None if low is None or pd.isna(low) else float(low),
+                fee_confirmed=fees.confirmed,
+            )
+        )
+    with_sales = [q for q in candidates if q.kind == "completed_sale"]
+    return with_sales or candidates
+
+
+def choose_venues(
+    quotes: list[VenueQuote], output_rule: str = "lower_net"
+) -> VenueChoice | None:
+    """Pick one venue per side. Pure: no config, no database.
+
+    Input side: the venue with the lowest buy price. Output side: the venue
+    with the lowest net under `lower_net` (the default, conservative while
+    CSFloat medians carry sticker premiums) or the highest under `best_net`.
+    Ties go to the venue listed first, so the result is deterministic.
+    """
+    if output_rule not in OUTPUT_RULES:
+        raise ValueError(f"output_rule must be one of {OUTPUT_RULES}, got {output_rule!r}")
+    if not quotes:
+        return None
+    buy = min(quotes, key=lambda q: q.buy)
+    pick = min if output_rule == "lower_net" else max
+    sell = pick(quotes, key=lambda q: q.net)
+    counts = [q.sale_count for q in quotes if q.sale_count is not None]
+    kinds = {q.kind for q in quotes}
+    return VenueChoice(
+        quotes=quotes,
+        sell=sell,
+        buy=buy,
+        kind="completed_sale" if kinds == {"completed_sale"} else "listing",
+        # Volume adds across venues: liquidity is the total market, not one pool.
+        sale_count=sum(counts) if counts else None,
+    )
+
+
+def _choose(
+    cfg: Config,
+    group: pd.DataFrame,
+    venues: tuple[str, ...],
+    output_rule: str,
+    rates: dict[str, float] | None = None,
+) -> VenueChoice | None:
+    return choose_venues(venue_quotes(cfg, group, venues, rates), output_rule)
+
+
+def currency_rates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict[str, float]:
+    """USD per unit of each currency, the latest rate on or before `as_of`.
+
+    Only used to round a venue's fee in its own currency. A missing rate
+    falls back to 1.0 in the caller, which rounds in USD instead.
+    """
+    rows = con.execute(
+        """
+        SELECT currency, usd_per_unit FROM fx_rates
+        WHERE rate_date <= ?
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY currency ORDER BY rate_date DESC) = 1
+        """,
+        [as_of],
+    ).fetchall()
+    return {"USD": 1.0, **{currency: float(rate) for currency, rate in rows}}
+
+
 def build_fair_value(
     cfg: Config,
     con: duckdb.DuckDBPyConnection,
@@ -226,11 +373,10 @@ def build_fair_value(
     lookback = int(settings.get("lookback_days", 30))
     min_sales = int(settings.get("min_sale_count", 5))
     allow_listing = bool(settings.get("allow_listing_fallback", True))
+    output_rule = str(settings.get("output_rule", "lower_net"))
 
     report = FairValueReport(as_of=target)
-    report.names_in_universe = int(
-        scalar(con, "SELECT COUNT(*) FROM pricing_universe")
-    )
+    report.names_in_universe = int(scalar(con, "SELECT COUNT(*) FROM pricing_universe"))
     if report.names_in_universe == 0:
         report.warnings.append(
             "pricing universe is empty; run `cs2skins build-universe` first"
@@ -266,6 +412,7 @@ def build_fair_value(
 
     executable_venues = set(cfg.executable_venues())
     reference_venues = set(cfg.reference_venues())
+    rates = currency_rates(con, target)
 
     # Step 2: the tier-deciding reference price. Median across executable
     # venues' completed sales, so no single venue decides the tier.
@@ -294,51 +441,42 @@ def build_fair_value(
             continue
         group = by_name[name]
         tier = cfg.tier_for(float(reference_price))
+        notes: list[str] = []
 
-        sell_venue, sell_gross, sell_kind = _choose(group, tier.sell_venues)
-        buy_venue, buy_gross, buy_kind = _choose(group, tier.buy_venues)
+        sell_side = _choose(cfg, group, tier.sell_venues, output_rule, rates)
+        buy_side = _choose(cfg, group, tier.buy_venues, output_rule, rates)
 
         # A tier whose venues are all missing still deserves a row: fall back to
         # any executable venue and say so in the notes.
-        notes: list[str] = []
-        if sell_venue is None:
-            sell_venue, sell_gross, sell_kind = _choose(
-                group, tuple(sorted(executable_venues))
+        if sell_side is None:
+            sell_side = _choose(
+                cfg, group, tuple(sorted(executable_venues)), output_rule, rates
             )
-            if sell_venue:
+            if sell_side is not None:
                 notes.append(
                     f"tier {tier.name} prefers {list(tier.sell_venues)}; "
-                    f"fell back to {sell_venue}"
+                    f"fell back to {sell_side.sell.venue}"
                 )
-        if buy_venue is None:
-            buy_venue, buy_gross, buy_kind = sell_venue, sell_gross, sell_kind
-
-        if sell_venue is None:
+        if sell_side is None:
             continue
+        if buy_side is None:
+            buy_side = sell_side
+        sell, buy = sell_side.sell, buy_side.buy
 
-        used_listing = "listing" in {sell_kind, buy_kind}
+        used_listing = "listing" in {sell.kind, buy.kind}
         if used_listing and not allow_listing:
             continue
-
-        sell_fees = cfg.fees(sell_venue)
-        buy_fees = cfg.fees(buy_venue)
-
-        sell_row = group.loc[sell_venue]
-        sale_count = sell_row.get("sale_count")
-        sale_count = None if pd.isna(sale_count) else int(sale_count)
-        dispersion = sell_row.get("dispersion")
-        dispersion = None if pd.isna(dispersion) else float(dispersion)
 
         cross_venue, cross_price = _best_reference(group, tier.cross_check)
         cross_spread = (
             None
-            if not cross_price or not sell_gross
-            else float(sell_gross) / float(cross_price) - 1.0
+            if not cross_price or not sell.gross
+            else sell.gross / float(cross_price) - 1.0
         )
 
+        sale_count = sell_side.sale_count
         thin = sale_count is None or sale_count < min_sales
         ambiguous = bool(universe.get(name, False))
-        fee_confirmed = sell_fees.confirmed and buy_fees.confirmed
 
         if used_listing or sale_count is None:
             confidence = CONFIDENCE_LOW
@@ -352,11 +490,8 @@ def build_fair_value(
                 "market_hash_name covers several Doppler phases; this price is a "
                 "blend and must not be used as a variant price"
             )
-        if sell_fees.listing_cap_usd and sell_gross > sell_fees.listing_cap_usd:
-            notes.append(
-                f"price exceeds the {sell_venue} listing cap "
-                f"(${sell_fees.listing_cap_usd:,.0f})"
-            )
+        if sell_side.compared > 1:
+            report.two_venue += 1
 
         rows.append(
             {
@@ -364,20 +499,23 @@ def build_fair_value(
                 "market_hash_name": name,
                 "tier": tier.name,
                 "reference_price_usd": float(reference_price),
-                "buy_venue": buy_venue,
-                "buy_price_usd": buy_fees.gross_buy(float(buy_gross)),
-                "buy_kind": buy_kind,
-                "sell_venue": sell_venue,
-                "sell_gross_usd": float(sell_gross),
-                "sell_net_usd": sell_fees.net_sell(float(sell_gross)),
-                "sell_kind": sell_kind,
-                "seller_fee": sell_fees.seller_fee,
-                "lowest_ask_usd": _scalar(group, "listing_lowest_ask"),
+                "buy_venue": buy.venue,
+                "buy_price_usd": buy.buy,
+                "buy_kind": buy.kind,
+                "sell_venue": sell.venue,
+                "sell_gross_usd": sell.gross,
+                "sell_net_usd": sell.net,
+                "sell_kind": sell.kind,
+                "seller_fee": 1.0 - sell.net / sell.gross if sell.gross else 0.0,
+                "sell_low_usd": sell.low,
+                "venues_compared": sell_side.compared,
+                "lowest_ask_usd": _lowest_ask(group, executable_venues),
                 "steam_median_usd": _venue_median(group, "steam"),
                 "csfloat_median_usd": _venue_median(group, "csfloat"),
                 "skinport_median_usd": _venue_median(group, "skinport"),
                 "sale_count": sale_count,
-                "price_dispersion": dispersion,
+                "sell_sale_count": sell.sale_count,
+                "price_dispersion": sell.dispersion,
                 "n_venues": int(len(group)),
                 "cross_check_usd": cross_price,
                 "cross_check_venue": cross_venue,
@@ -385,7 +523,7 @@ def build_fair_value(
                 "phase_ambiguous": ambiguous,
                 "used_listing": used_listing,
                 "thin_volume": thin,
-                "fee_confirmed": fee_confirmed,
+                "fee_confirmed": sell.fee_confirmed and buy.fee_confirmed,
                 "confidence": confidence,
                 "notes": "; ".join(notes) or None,
             }
@@ -410,24 +548,12 @@ def build_fair_value(
             "every fee used is still unconfirmed (config/fees.yaml marks them "
             "confirmed: false); treat net values as provisional"
         )
-    if reference_venues and not frame["cross_check_usd"].notna().any():
+    pending = sorted(v for v in reference_venues if v != "steam")
+    if pending and not frame["cross_check_usd"].notna().any():
         report.warnings.append(
-            f"no reference-venue price available for cross-checks "
-            f"({sorted(reference_venues)} have no client yet)"
+            f"no reference-venue price available for cross-checks ({pending} have no client yet)"
         )
     return report
-
-
-def _choose(
-    group: pd.DataFrame, preference: tuple[str, ...]
-) -> tuple[str | None, float | None, str]:
-    """First venue in `preference` that has a usable price for this name."""
-    for venue in preference:
-        if venue in group.index:
-            price = group.loc[venue, "best_price_usd"]
-            if price is not None and not pd.isna(price):
-                return venue, float(price), str(group.loc[venue, "best_kind"])
-    return None, None, ""
 
 
 def _best_reference(
@@ -442,10 +568,11 @@ def _best_reference(
     return None, None
 
 
-def _scalar(group: pd.DataFrame, column: str) -> float | None:
-    if column not in group.columns:
+def _lowest_ask(group: pd.DataFrame, executable_venues: set[str]) -> float | None:
+    """Cheapest current listing on any executable venue, as a cross-check."""
+    if "listing_lowest_ask" not in group.columns:
         return None
-    series = group[column].dropna()
+    series = group.loc[group.index.isin(executable_venues), "listing_lowest_ask"].dropna()
     return None if series.empty else float(series.min())
 
 
@@ -464,6 +591,7 @@ FAIR_VALUE_COLUMNS = (
     "as_of", "market_hash_name", "tier", "reference_price_usd",
     "buy_venue", "buy_price_usd", "buy_kind",
     "sell_venue", "sell_gross_usd", "sell_net_usd", "sell_kind", "seller_fee",
+    "sell_low_usd", "venues_compared", "sell_sale_count",
     "lowest_ask_usd", "steam_median_usd", "csfloat_median_usd",
     "skinport_median_usd",
     "sale_count", "price_dispersion", "n_venues",
@@ -511,6 +639,9 @@ def export_analysis_tables(
         "collection_skins",
         "crate_rare_pool",
         "events",
+        "contract_evaluations",
+        "contract_inputs",
+        "contract_outcomes",
         "v_contract_outcomes",
         "v_price_coverage",
     ]
