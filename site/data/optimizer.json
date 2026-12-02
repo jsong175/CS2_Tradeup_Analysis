@@ -1,0 +1,479 @@
+[
+ {
+  "budget": 10,
+  "cost": 9.9908,
+  "ev": 11.4193,
+  "found": true,
+  "greedy_lower_profit": 0.4535,
+  "input_rarity": "Restricted",
+  "inputs": [
+   {
+    "float": 0.415,
+    "n": 1,
+    "name": "Glock-18 | Ifrit Lattice (Well-Worn)",
+    "price": 1.756,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.11,
+    "n": 1,
+    "name": "P250 | Cyber Shell (Minimal Wear)",
+    "price": 0.5999,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.11,
+    "n": 1,
+    "name": "R8 Revolver | Banana Cannon (Minimal Wear)",
+    "price": 0.6108,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.11,
+    "n": 7,
+    "name": "UMP-45 | Continuum (Minimal Wear)",
+    "price": 1.0034,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 1.2322,
+  "outcomes": [
+   {
+    "name": "MP7 | Smoking Kills (Minimal Wear)",
+    "p": 0.23333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Glock-18 | Mirror Mosaic (Minimal Wear)",
+    "p": 0.23333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "AWP | Ice Coaled (Minimal Wear)",
+    "p": 0.23333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "M4A4 | Falak (Minimal Wear)",
+    "p": 0.05,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "p": 0.05,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Galil AR | Chromatic Aberration (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "MP9 | Food Chain (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "XM1014 | XOXO (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "P2000 | Wicked Sick (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "AWP | Duality (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "UMP-45 | Wild Child (Minimal Wear)",
+    "p": 0.03333,
+    "wear": "Minimal Wear"
+   }
+  ],
+  "ret": 0.143,
+  "w": 0.14244,
+  "w_hi": 0.14273,
+  "w_lo": 0.14
+ },
+ {
+  "budget": 25,
+  "cost": 16.2515,
+  "ev": 19.0819,
+  "found": true,
+  "greedy_lower_profit": 0.9946,
+  "input_rarity": "Restricted",
+  "inputs": [
+   {
+    "float": 0.265,
+    "n": 4,
+    "name": "Glock-18 | Ifrit Lattice (Field-Tested)",
+    "price": 2.6613,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 2,
+    "name": "XM1014 | Zombie Offensive (Factory New)",
+    "price": 0.8835,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 4,
+    "name": "Sawed-Off | Analog Input (Factory New)",
+    "price": 0.9598,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 2.5302,
+  "outcomes": [
+   {
+    "name": "M4A4 | Falak (Minimal Wear)",
+    "p": 0.2,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "p": 0.2,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "M4A1-S | Black Lotus (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "USP-S | Jawbreaker (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Zeus x27 | Olympus (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "MP7 | Abyssal Apparition (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Dual Berettas | Melondrama (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "FAMAS | Rapid Eye Movement (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   }
+  ],
+  "ret": 0.1742,
+  "w": 0.14262,
+  "w_hi": 0.14273,
+  "w_lo": 0.14
+ },
+ {
+  "budget": 50,
+  "cost": 16.2515,
+  "ev": 19.0819,
+  "found": true,
+  "greedy_lower_profit": 2.2017,
+  "input_rarity": "Restricted",
+  "inputs": [
+   {
+    "float": 0.265,
+    "n": 4,
+    "name": "Glock-18 | Ifrit Lattice (Field-Tested)",
+    "price": 2.6613,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 2,
+    "name": "XM1014 | Zombie Offensive (Factory New)",
+    "price": 0.8835,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 4,
+    "name": "Sawed-Off | Analog Input (Factory New)",
+    "price": 0.9598,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 2.5302,
+  "outcomes": [
+   {
+    "name": "M4A4 | Falak (Minimal Wear)",
+    "p": 0.2,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "p": 0.2,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "M4A1-S | Black Lotus (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "USP-S | Jawbreaker (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Zeus x27 | Olympus (Minimal Wear)",
+    "p": 0.13333,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "MP7 | Abyssal Apparition (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "Dual Berettas | Melondrama (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   },
+   {
+    "name": "FAMAS | Rapid Eye Movement (Minimal Wear)",
+    "p": 0.06667,
+    "wear": "Minimal Wear"
+   }
+  ],
+  "ret": 0.1742,
+  "w": 0.14262,
+  "w_hi": 0.14273,
+  "w_lo": 0.14
+ },
+ {
+  "budget": 100,
+  "cost": 87.6803,
+  "ev": 103.4761,
+  "found": true,
+  "greedy_lower_profit": 2.2017,
+  "input_rarity": "Classified",
+  "inputs": [
+   {
+    "float": 0.11,
+    "n": 1,
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "price": null,
+    "venue": "csfloat"
+   },
+   {
+    "float": 0.035,
+    "n": 1,
+    "name": "P250 | Visions (Factory New)",
+    "price": 6.2061,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 7,
+    "name": "Zeus x27 | Olympus (Factory New)",
+    "price": 6.0643,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.11,
+    "n": 1,
+    "name": "G3SG1 | Flux (Minimal Wear)",
+    "price": 9.6091,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 13.8089,
+  "outcomes": [
+   {
+    "name": "AK-47 | Inheritance (Factory New)",
+    "p": 0.35,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Chrome Cannon (Factory New)",
+    "p": 0.35,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Consequence of the Jinn (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Sovereign Flame (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Chromatic Aberration (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   },
+   {
+    "name": "USP-S | Printstream (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   },
+   {
+    "name": "M4A1-S | Golden Coil (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   },
+   {
+    "name": "USP-S | Kill Confirmed (Factory New)",
+    "p": 0.05,
+    "wear": "Factory New"
+   }
+  ],
+  "ret": 0.1802,
+  "w": 0.06479,
+  "w_hi": 0.065,
+  "w_lo": 0.06
+ },
+ {
+  "budget": 250,
+  "cost": 141.0132,
+  "ev": 159.6801,
+  "found": true,
+  "greedy_lower_profit": 2.2017,
+  "input_rarity": "Classified",
+  "inputs": [
+   {
+    "float": 0.11,
+    "n": 3,
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "price": null,
+    "venue": "csfloat"
+   },
+   {
+    "float": 0.035,
+    "n": 2,
+    "name": "P250 | Visions (Factory New)",
+    "price": 6.2061,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 5,
+    "name": "AWP | Duality (Factory New)",
+    "price": 8.0712,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 15.8624,
+  "outcomes": [
+   {
+    "name": "M4A4 | Temukau (Factory New)",
+    "p": 0.25,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Head Shot (Factory New)",
+    "p": 0.25,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Consequence of the Jinn (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Sovereign Flame (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Chromatic Aberration (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   },
+   {
+    "name": "USP-S | Printstream (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   }
+  ],
+  "ret": 0.1324,
+  "w": 0.06488,
+  "w_hi": 0.065,
+  "w_lo": 0.06
+ },
+ {
+  "budget": 500,
+  "cost": 141.0132,
+  "ev": 159.6801,
+  "found": true,
+  "greedy_lower_profit": 2.2017,
+  "input_rarity": "Classified",
+  "inputs": [
+   {
+    "float": 0.11,
+    "n": 3,
+    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
+    "price": null,
+    "venue": "csfloat"
+   },
+   {
+    "float": 0.035,
+    "n": 2,
+    "name": "P250 | Visions (Factory New)",
+    "price": 6.2061,
+    "venue": "skinport"
+   },
+   {
+    "float": 0.035,
+    "n": 5,
+    "name": "AWP | Duality (Factory New)",
+    "price": 8.0712,
+    "venue": "skinport"
+   }
+  ],
+  "lower_profit": 15.8624,
+  "outcomes": [
+   {
+    "name": "M4A4 | Temukau (Factory New)",
+    "p": 0.25,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Head Shot (Factory New)",
+    "p": 0.25,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Consequence of the Jinn (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Sovereign Flame (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AWP | Chromatic Aberration (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   },
+   {
+    "name": "USP-S | Printstream (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   }
+  ],
+  "ret": 0.1324,
+  "w": 0.06488,
+  "w_hi": 0.065,
+  "w_lo": 0.06
+ }
+]

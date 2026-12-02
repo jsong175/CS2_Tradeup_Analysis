@@ -1,0 +1,46 @@
+{
+ "as_of": "2026-12-02",
+ "counts": {
+  "exported": 300,
+  "ranked": 4193,
+  "ranked_positive": 4169,
+  "stored": 5164
+ },
+ "fees": {
+  "all_confirmed": false,
+  "venues": {
+   "csfloat": {
+    "confirmed": false,
+    "display_name": "CSFloat",
+    "seller_fee": 0.02
+   },
+   "skinport": {
+    "confirmed": true,
+    "display_name": "Skinport",
+    "seller_fee": 0.08
+   }
+  },
+  "version": "2026-12-02"
+ },
+ "filters": {
+  "max_ask_premium": 0.1,
+  "min_input_sales": 10,
+  "min_outcome_sales": 8,
+  "prob_profit_floor": 0.3,
+  "representative_float_position": 0.5
+ },
+ "generated_at": "2026-12-02T07:11:23Z",
+ "history": {
+  "days_with_data": 18,
+  "first_day": "2026-11-08",
+  "missing_days": 7,
+  "profit_half_life_days": 7
+ },
+ "odds_model_verified": false,
+ "output_rule": "lower_net",
+ "price_as_of": "2026-12-02T07:10:57Z",
+ "stale_after_hours": 36,
+ "withheld_item_prices": [
+  "csfloat"
+ ]
+}
