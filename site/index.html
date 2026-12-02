@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS2 trade-up contracts, ranked</title>
+<meta name="description" content="CS2 trade-up contracts ranked by lower-bound expected return, from completed-sale prices on cash marketplaces.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="page-head">
+  <h1>CS2 trade-up contracts, ranked</h1>
+  <p class="lede">Every single-collection and two-collection contract is priced from completed sales on cash marketplaces, inputs at what you pay and outputs at what you keep after the seller fee. Contracts are filtered, then ranked by lower-bound expected return: the return if the expected value came in one standard deviation low.</p>
+</header>
+
+<section id="banner" class="banner" aria-live="polite">Loading prices…</section>
+
+<section class="caveats" aria-label="What to know before trusting this">
+  <h2>Read this first</h2>
+  <ul id="caveats"></ul>
+</section>
+
+<section class="controls" aria-label="Filters">
+  <label>Budget (max cost, $)
+    <input id="f-budget" type="number" min="0" step="1" placeholder="any" inputmode="decimal">
+  </label>
+  <label>Input rarity
+    <select id="f-rarity"><option value="">Any</option></select>
+  </label>
+  <label>Min P(profit) %
+    <input id="f-prob" type="number" min="0" max="100" step="5" value="30" inputmode="numeric">
+  </label>
+  <label>Min liquidity (sales / 30 d)
+    <input id="f-liq" type="number" min="0" step="1" placeholder="any" inputmode="numeric">
+  </label>
+  <label>Variant
+    <select id="f-variant">
+      <option value="">Normal and StatTrak</option>
+      <option value="normal">Normal only</option>
+      <option value="stattrak">StatTrak only</option>
+    </select>
+  </label>
+  <label class="check"><input id="f-stable" type="checkbox"> Hide float-sensitive</label>
+  <button id="f-reset" type="button">Reset</button>
+</section>
+
+<p id="count" class="count"></p>
+
+<div class="table-wrap">
+<table id="contracts">
+  <thead>
+    <tr>
+      <th data-key="rank" class="num" title="Position by lower-bound expected return">#</th>
+      <th data-key="label">Contract</th>
+      <th data-key="cost" class="num" title="Sum of the ten input prices">Cost</th>
+      <th data-key="ev" class="num" title="Expected net sale value of the output">EV</th>
+      <th data-key="ret" class="num" title="(EV - cost) / cost">Return</th>
+      <th data-key="lower_ret" class="num" title="Return at EV minus one SD of the EV. The ranking key.">Lower bound</th>
+      <th data-key="p_profit" class="num" title="Simulated probability the output sells for more than the cost">P(profit)</th>
+      <th data-key="p10" class="num" title="10th percentile payoff">P10</th>
+      <th data-key="liquidity" class="num" title="30-day sales of the least-traded outcome">Liquidity</th>
+      <th data-key="days_positive" class="num" title="Consecutive snapshot days this pair of collections has had a positive-EV contract">Days +EV</th>
+      <th class="spark-col" title="Best expected return in this collection pairing, last 30 days">30-day return</th>
+    </tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+
+<section class="optimizer" aria-label="Budget optimizer">
+  <h2>Best mix for a budget</h2>
+  <p class="hint">The optimizer searches mixes of any number of collections for the best lower-bound expected profit that fits the budget. Results are precomputed at each refresh.</p>
+  <label>Budget
+    <select id="o-budget"></select>
+  </label>
+  <div id="o-result"></div>
+</section>
+
+<footer>
+  <p id="foot"></p>
+  <p>Not financial advice. Prices move, listings disappear, and a contract that is positive on paper can lose money in practice. Not affiliated with Valve, Skinport or CSFloat.</p>
+</footer>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
