@@ -1,103 +1,96 @@
 [
  {
   "budget": 10,
-  "cost": 9.9908,
-  "ev": 11.4193,
+  "cost": 4.0288,
+  "ev": 5.3217,
   "found": true,
   "greedy_lower_profit": 0.4535,
-  "input_rarity": "Restricted",
+  "input_rarity": "Mil-Spec Grade",
   "inputs": [
    {
-    "float": 0.415,
+    "float": 0.035,
     "n": 1,
-    "name": "Glock-18 | Ifrit Lattice (Well-Worn)",
-    "price": 1.756,
+    "name": "R8 Revolver | Bone Forged (Factory New)",
+    "price": 0.3708,
     "venue": "skinport"
    },
    {
-    "float": 0.11,
-    "n": 1,
-    "name": "P250 | Cyber Shell (Minimal Wear)",
-    "price": 0.5999,
-    "venue": "skinport"
-   },
-   {
-    "float": 0.11,
-    "n": 1,
-    "name": "R8 Revolver | Banana Cannon (Minimal Wear)",
-    "price": 0.6108,
-    "venue": "skinport"
-   },
-   {
-    "float": 0.11,
+    "float": 0.035,
     "n": 7,
-    "name": "UMP-45 | Continuum (Minimal Wear)",
-    "price": 1.0034,
+    "name": "Glock-18 | Teal Graf (Factory New)",
+    "price": null,
+    "venue": "csfloat"
+   },
+   {
+    "float": 0.035,
+    "n": 2,
+    "name": "P250 | Small Game (Factory New)",
+    "price": 0.709,
     "venue": "skinport"
    }
   ],
-  "lower_profit": 1.2322,
+  "lower_profit": 1.1533,
   "outcomes": [
    {
-    "name": "MP7 | Smoking Kills (Minimal Wear)",
+    "name": "XM1014 | Monster Melt (Factory New)",
     "p": 0.23333,
-    "wear": "Minimal Wear"
+    "wear": "Factory New"
    },
    {
-    "name": "Glock-18 | Mirror Mosaic (Minimal Wear)",
+    "name": "AUG | Eye of Zapems (Factory New)",
     "p": 0.23333,
-    "wear": "Minimal Wear"
+    "wear": "Factory New"
    },
    {
-    "name": "AWP | Ice Coaled (Minimal Wear)",
+    "name": "Dual Berettas | Sweet Little Angels (Factory New)",
     "p": 0.23333,
-    "wear": "Minimal Wear"
+    "wear": "Factory New"
    },
    {
-    "name": "M4A4 | Falak (Minimal Wear)",
-    "p": 0.05,
-    "wear": "Minimal Wear"
+    "name": "MP9 | Arctic Tri-Tone (Factory New)",
+    "p": 0.06667,
+    "wear": "Factory New"
    },
    {
-    "name": "Desert Eagle | Eastern Enigma (Minimal Wear)",
-    "p": 0.05,
-    "wear": "Minimal Wear"
+    "name": "Five-SeveN | Heat Treated (Factory New)",
+    "p": 0.06667,
+    "wear": "Factory New"
    },
    {
-    "name": "Galil AR | Chromatic Aberration (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "UMP-45 | Crimson Foil (Factory New)",
+    "p": 0.06667,
+    "wear": "Factory New"
    },
    {
-    "name": "MP9 | Food Chain (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "SCAR-20 | Enforcer (Factory New)",
+    "p": 0.02,
+    "wear": "Factory New"
    },
    {
-    "name": "XM1014 | XOXO (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "SG 553 | Darkwing (Factory New)",
+    "p": 0.02,
+    "wear": "Factory New"
    },
    {
-    "name": "P2000 | Wicked Sick (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "Sawed-Off | Apocalypto (Factory New)",
+    "p": 0.02,
+    "wear": "Factory New"
    },
    {
-    "name": "AWP | Duality (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "P2000 | Acid Etched (Factory New)",
+    "p": 0.02,
+    "wear": "Factory New"
    },
    {
-    "name": "UMP-45 | Wild Child (Minimal Wear)",
-    "p": 0.03333,
-    "wear": "Minimal Wear"
+    "name": "SSG 08 | Fever Dream (Factory New)",
+    "p": 0.02,
+    "wear": "Factory New"
    }
   ],
-  "ret": 0.143,
-  "w": 0.14244,
-  "w_hi": 0.14273,
-  "w_lo": 0.14
+  "ret": 0.3209,
+  "w": 0.06483,
+  "w_hi": 0.065,
+  "w_lo": 0.05556
  },
  {
   "budget": 25,
