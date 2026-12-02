@@ -34,13 +34,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Until the owner publishes site/data/ there is nothing to deploy. That is
+      # a normal state, not a failure, so the job stops here without an error.
       - name: Check the data files are present and valid JSON
+        id: data
         run: |
+          if [ ! -f site/data/meta.json ]; then
+            echo "::notice::site/data/ is not in the repository yet; nothing deployed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           for f in meta contracts optimizer; do
             python3 -c "import json, sys; json.load(open(sys.argv[1], encoding='utf-8'))" "site/data/$f.json"
           done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Refuse to publish anything that is not the static site
+        if: steps.data.outputs.ready == 'true'
         run: |
           # Guard rail from CLAUDE.md: only site/ is ever published, and it must
           # not contain a database, a raw payload or an env file.
@@ -50,8 +60,11 @@ jobs:
           fi
 
       - uses: actions/configure-pages@v5
+        if: steps.data.outputs.ready == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.data.outputs.ready == 'true'
         with:
           path: site
       - id: deployment
+        if: steps.data.outputs.ready == 'true'
         uses: actions/deploy-pages@v4
