@@ -1,10 +1,10 @@
 {
- "as_of": "2026-12-02",
+ "as_of": "2026-12-08",
  "counts": {
   "exported": 300,
-  "ranked": 4378,
-  "ranked_positive": 4358,
-  "stored": 5374
+  "ranked": 3201,
+  "ranked_positive": 3176,
+  "stored": 4136
  },
  "fees": {
   "all_confirmed": false,
@@ -23,22 +23,23 @@
   "version": "2026-12-02"
  },
  "filters": {
+  "input_float_model": "uniform",
   "max_ask_premium": 0.1,
   "min_input_sales": 10,
   "min_outcome_sales": 8,
   "prob_profit_floor": 0.3,
   "representative_float_position": 0.5
  },
- "generated_at": "2026-12-02T13:11:11Z",
+ "generated_at": "2026-12-08T01:13:32Z",
  "history": {
-  "days_with_data": 18,
+  "days_with_data": 24,
   "first_day": "2026-11-08",
   "missing_days": 7,
   "profit_half_life_days": 7
  },
  "odds_model_verified": false,
  "output_rule": "lower_net",
- "price_as_of": "2026-12-02T13:10:43Z",
+ "price_as_of": "2026-12-08T01:12:57Z",
  "stale_after_hours": 36,
  "withheld_item_prices": [
   "csfloat"

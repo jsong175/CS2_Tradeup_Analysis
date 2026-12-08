@@ -140,6 +140,8 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setitem(cfg.evaluate["monte_carlo"], "draws", 4000)
     # Keep every positive contract of a family, so tests can look up any split.
     monkeypatch.setitem(cfg.evaluate, "max_stored_per_family", 500)
+    # Exact floats, so one outcome is one wear. The uniform model has its own tests.
+    monkeypatch.setitem(cfg.evaluate, "input_float_model", "point")
     con = db.connect(cfg.database)
     seed_market(con)
     yield cfg, con

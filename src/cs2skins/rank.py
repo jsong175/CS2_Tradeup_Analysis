@@ -298,7 +298,26 @@ def wear_index(floats: np.ndarray) -> np.ndarray:
     return np.searchsorted(BOUNDS, floats, side="right")
 
 
-def _evaluate_grid(a: Pool, b: Pool, same: bool) -> dict[str, np.ndarray] | None:
+FLOAT_MODELS = ("point", "uniform")
+
+
+def float_model(settings: dict) -> tuple[float, float]:
+    """(spread, tier floor) from the evaluate settings.
+
+    point    every input sits exactly at its representative float (spread 0).
+    uniform  every input's float is uniform inside its wear tier (spread 1),
+             so an outcome near a wear boundary is priced as a mix of the two
+             wears instead of the better one.
+    """
+    model = str(settings.get("input_float_model", "point"))
+    if model not in FLOAT_MODELS:
+        raise ValueError(f"evaluate.input_float_model must be one of {FLOAT_MODELS}, got {model!r}")
+    return (1.0 if model == "uniform" else 0.0), float(settings.get("min_tier_probability", 0.01))
+
+
+def _evaluate_grid(
+    a: Pool, b: Pool, same: bool, spread: float = 0.0, floor: float = 0.0
+) -> dict[str, np.ndarray] | None:
     """Point metrics for every (item from a, item from b, split n) combination.
 
     `same` means a and b are the same pool: the odds are 1 / k whatever the
@@ -325,6 +344,10 @@ def _evaluate_grid(a: Pool, b: Pool, same: bool) -> dict[str, np.ndarray] | None
         return None
 
     w = (n * ta[ia] + (N_INPUTS - n) * tb[ib]) / N_INPUTS
+    # Variance of one input's normalized float, uniform inside its wear tier.
+    va = np.array([(c.t_hi - c.t_lo) ** 2 / 12.0 for c in a.candidates])
+    vb = np.array([(c.t_hi - c.t_lo) ** 2 / 12.0 for c in b.candidates])
+    w_sd = spread * np.sqrt(n * va[ia] + (N_INPUTS - n) * vb[ib]) / N_INPUTS
     cost = n * ca[ia] + (N_INPUTS - n) * cb[ib]
     # NaN where an input has no current listing, which propagates to the sum.
     aa = np.array([np.nan if c.lowest_ask is None else c.lowest_ask for c in a.candidates])
@@ -349,23 +372,22 @@ def _evaluate_grid(a: Pool, b: Pool, same: bool) -> dict[str, np.ndarray] | None
             ]
         )
 
-    floats = out_min[:, None] + w[None, :] * out_span[:, None]
-    idx = wear_index(floats)
-    value = np.take_along_axis(net, idx, axis=1)
-    priced = ~np.isnan(value).any(axis=0)
-    value = np.nan_to_num(value)
-    out_sales = np.take_along_axis(sales, idx, axis=1)
-    out_se = np.take_along_axis(se, idx, axis=1)
-
-    weighted = prob * value
-    ev_point = weighted.sum(axis=0)
+    # (outcome, contract, wear): where each outcome's float can land. With
+    # spread 0 this is one wear per outcome, the point model.
+    tiers = ev.wear_probabilities(out_min, out_span, w, w_sd, floor)
+    live = tiers > 0
+    priced = ~(live & np.isnan(net)[:, None, :]).any(axis=(0, 2))
+    weighted = prob[:, :, None] * tiers * np.nan_to_num(net)[:, None, :]
+    ev_point = weighted.sum(axis=(0, 2))
     return {
         "ia": ia, "ib": ib, "n": n, "w": w, "cost": cost,
         "cost_at_ask": cost_at_ask,
         "priced": priced,
         "ev": ev_point,
-        "min_sales": out_sales.min(axis=0),
-        "ev_sd": np.sqrt((weighted ** 2 * np.expm1(out_se ** 2)).sum(axis=0)),
+        "min_sales": np.where(live, sales[:, None, :], np.inf).min(axis=(0, 2)),
+        "ev_sd": np.sqrt(
+            (weighted ** 2 * np.expm1(se ** 2)[:, None, :]).sum(axis=(0, 2))
+        ),
     }
 
 
@@ -421,6 +443,11 @@ def build_contract(
     w = sum(c.t * m for c, m in parts) / N_INPUTS
     w_lo = sum(c.t_lo * m for c, m in parts) / N_INPUTS
     w_hi = sum(c.t_hi * m for c, m in parts) / N_INPUTS
+    spread, floor = float_model(cfg.evaluate)
+    w_sd = spread * ev.input_float_sd(
+        [c.t_lo for c, _ in parts], [c.t_hi for c, _ in parts],
+        [m for _, m in parts], N_INPUTS,
+    )
 
     shares = {a.collection_id: (N_INPUTS if same_pool else n) / N_INPUTS}
     if not same_pool:
@@ -430,33 +457,37 @@ def build_contract(
     outcome_rows: list[dict] = []
     for pool in (a,) if same_pool else (a, b):
         floats = pool.out_min + w * pool.out_span
-        idx = wear_index(floats)
+        # One row per wear the outcome can land in. The point model gives one
+        # wear per outcome; the uniform model splits the outcome's probability
+        # across the wears its float can reach. float_value is the expected
+        # float either way.
+        tiers = ev.wear_probabilities(pool.out_min, pool.out_span, w, w_sd, floor)[:, 0, :]
         changes = wear_index(pool.out_min + w_lo * pool.out_span) != wear_index(
             pool.out_min + w_hi * pool.out_span
         )
         for i in range(pool.k):
-            j = int(idx[i])
-            outcome_rows.append(
-                {
-                    "as_of": as_of,
-                    "contract_id": cid,
-                    "market_hash_name": pool.out_names[i, j],
-                    "collection_id": pool.collection_id,
-                    "probability": shares[pool.collection_id] / pool.k,
-                    "float_value": float(floats[i]),
-                    "wear": WEAR_NAMES[j],
-                    "float_headroom": float(np.abs(floats[i] - BOUNDS).min()),
-                    "wear_can_change": bool(changes[i]),
-                    "sell_venue": pool.venue[i, j],
-                    "sell_net_usd": float(pool.net[i, j]),
-                    "sale_count": int(pool.sales[i, j]),
-                    "price_sigma": float(pool.sigma[i, j]),
-                    "price_se": float(pool.se[i, j]),
-                    "_confidence": pool.confidence[i, j],
-                    "_fee_confirmed": bool(pool.fee_confirmed[i, j]),
-                    "_two_venues": bool(pool.two_venues[i, j]),
-                }
-            )
+            for j in map(int, np.flatnonzero(tiers[i] > 0)):
+                outcome_rows.append(
+                    {
+                        "as_of": as_of,
+                        "contract_id": cid,
+                        "market_hash_name": pool.out_names[i, j],
+                        "collection_id": pool.collection_id,
+                        "probability": shares[pool.collection_id] / pool.k * float(tiers[i, j]),
+                        "float_value": float(floats[i]),
+                        "wear": WEAR_NAMES[j],
+                        "float_headroom": float(np.abs(floats[i] - BOUNDS).min()),
+                        "wear_can_change": bool(changes[i]),
+                        "sell_venue": pool.venue[i, j],
+                        "sell_net_usd": float(pool.net[i, j]),
+                        "sale_count": int(pool.sales[i, j]),
+                        "price_sigma": float(pool.sigma[i, j]),
+                        "price_se": float(pool.se[i, j]),
+                        "_confidence": pool.confidence[i, j],
+                        "_fee_confirmed": bool(pool.fee_confirmed[i, j]),
+                        "_two_venues": bool(pool.two_venues[i, j]),
+                    }
+                )
 
     p = [o["probability"] for o in outcome_rows]
     v = [o["sell_net_usd"] for o in outcome_rows]
@@ -606,6 +637,7 @@ def evaluate_contracts(
     per_family = int(settings.get("max_stored_per_family", 12))
     max_premium = settings.get("max_ask_premium")
     max_premium = None if max_premium is None else float(max_premium)
+    spread, floor = float_model(settings)
 
     # (lower-bound return, variant, rarity, pool a, pool b, cand a, cand b, n)
     selected: list[tuple] = []
@@ -620,7 +652,7 @@ def evaluate_contracts(
             for i, a in enumerate(pools):
                 for j in range(i, len(pools)):
                     b = pools[j]
-                    grid = _evaluate_grid(a, b, same=(i == j))
+                    grid = _evaluate_grid(a, b, same=(i == j), spread=spread, floor=floor)
                     if grid is None:
                         continue
                     report.enumerated += grid["ev"].size

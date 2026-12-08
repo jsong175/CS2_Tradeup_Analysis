@@ -162,3 +162,24 @@ and most rest on an outcome with fewer than 20 sales a month. A live market does
 that standing, so the likeliest explanations are the float assumption (inputs
 evaluated mid-tier, while cheap listings sit at the bad end of the tier) and
 thin outcome prices. The dashboard says so on the page.
+
+## 7. Float assumption, checked 2026-12-02
+
+The suspicion above was right. The published top 300 were re-priced on
+Skinport 30-day medians alone, changing only where each input sits in its
+wear tier:
+
+| Input float | Median return | Share above zero | Share above 10% |
+| --- | --- | --- | --- |
+| Midpoint of the tier (the old rule) | +21% | 99% | 96% |
+| Uniform inside the tier | +6% | 72% | 35% |
+| Three quarters through the tier | -37% | 3% | 2% |
+
+Three quarters of those contracts had less than 0.005 of float headroom, so
+the midpoint put every outcome on the good side of a wear boundary that real
+floats cross about half the time. That is selection, not luck: the ranking
+looks for exactly those contracts. The evaluator now treats input floats as
+uniform inside the tier and prices an outcome as a mix of the wears it can
+reach (`evaluate.input_float_model`). The +6% is still an upper bound for
+this list, because the 300 were chosen under the old rule; a rerun picks
+contracts that hold up under the new one.

@@ -165,6 +165,72 @@ def wear_float_range(wear: str, min_float: float, max_float: float) -> tuple[flo
     raise ValueError(f"unknown wear tier {wear!r}")
 
 
+# ---- input float uncertainty ----------------------------------------------
+
+def input_float_sd(
+    t_lo: Sequence[float],
+    t_hi: Sequence[float],
+    counts: Sequence[int],
+    n_inputs: int | None = None,
+) -> float:
+    """SD of w when each input's float is uniform inside its own wear tier.
+
+    Prices are per wear name, so buying at the median price buys a float
+    somewhere in the tier, not the midpoint. `t_lo` and `t_hi` are the
+    normalized floats at the two ends of each input's tier and `counts` how
+    many copies of it go in. A uniform on [lo, hi] has variance (hi - lo)^2 / 12,
+    the copies are independent, and w is their mean over all inputs.
+    """
+    lo = np.asarray(t_lo, dtype=float)
+    hi = np.asarray(t_hi, dtype=float)
+    m = np.asarray(counts, dtype=float)
+    if lo.shape != hi.shape or lo.shape != m.shape:
+        raise ValueError("t_lo, t_hi and counts must have the same length")
+    n = float(n_inputs) if n_inputs else float(m.sum())
+    return float(np.sqrt((m * (hi - lo) ** 2 / 12.0).sum()) / n)
+
+
+def wear_probabilities(
+    out_min: Sequence[float],
+    out_span: Sequence[float],
+    w: Sequence[float] | float,
+    w_sd: Sequence[float] | float,
+    floor: float = 0.0,
+) -> np.ndarray:
+    """P(each outcome lands in each wear tier), shape (outcomes, contracts, 5).
+
+    The output float of outcome j is min_j + w * span_j. With w known exactly
+    (`w_sd` 0) that is one tier with probability 1, a boundary float going to
+    the upper tier. With w uncertain it is treated as normal around `w` (w is
+    a mean of ten independent floats, so the normal is a good fit) and the
+    mass is split across the tiers the float can reach. No mass is put outside
+    the outcome's own float range. Tiers below `floor` are dropped and the
+    rest renormalized, so a one-in-a-million tail cannot make a contract
+    unpriced.
+    """
+    if not 0.0 <= floor < 0.2:
+        raise ValueError(f"floor must be in [0, 0.2), got {floor}")
+    lo = np.asarray(out_min, dtype=float)[:, None, None]
+    span = np.asarray(out_span, dtype=float)[:, None, None]
+    w_arr = np.atleast_1d(np.asarray(w, dtype=float))
+    sd_arr = np.broadcast_to(np.atleast_1d(np.asarray(w_sd, dtype=float)), w_arr.shape)
+    mean = lo + w_arr[None, :, None] * span
+    sd = sd_arr[None, :, None] * span
+    bounds = np.asarray(WEAR_BOUNDARIES, dtype=float)
+    spread = sd > 1e-12
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cdf = np.where(spread, norm.cdf((bounds - mean) / np.where(spread, sd, 1.0)),
+                       (mean < bounds).astype(float))
+    cdf = np.where(spread & (bounds <= lo), 0.0, cdf)
+    cdf = np.where(spread & (bounds >= lo + span), 1.0, cdf)
+    shape = cdf.shape[:2] + (1,)
+    probs = np.diff(np.concatenate([np.zeros(shape), cdf, np.ones(shape)], axis=2), axis=2)
+    if floor > 0.0:
+        probs = np.where(probs < floor, 0.0, probs)
+        probs = probs / probs.sum(axis=2, keepdims=True)
+    return probs
+
+
 # ---- liquidity ------------------------------------------------------------
 
 def liquidity_score(sale_counts: Sequence[float | None]) -> int:

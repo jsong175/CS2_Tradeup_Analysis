@@ -60,8 +60,9 @@ priced the same way: `build-fair-value --all-dates`, then
    the lower of the venue nets, each at its own fee.
 2. **Enumeration** (`rank.py`). Ten inputs from one pool, or n from one pool
    and 10 - n from another, for every pair of pools at the same rarity. Each
-   input wear is evaluated at the midpoint float of its tier. About 1.7 million
-   contracts a day.
+   input's float is taken as uniform inside its wear tier, so an outcome near a
+   wear boundary is priced as a mix of both wears. About 1.7 million contracts
+   a day.
 3. **Metrics** (`evaluate.py`). Cost, EV, return, probability of profit, worst
    and 10th-percentile outcome, SD, float headroom, liquidity, then a
    10,000-draw Monte Carlo over price uncertainty.

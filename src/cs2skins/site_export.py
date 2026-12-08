@@ -278,6 +278,7 @@ def build_meta(
             "representative_float_position": cfg.evaluate.get(
                 "representative_float_position"
             ),
+            "input_float_model": cfg.evaluate.get("input_float_model", "point"),
         },
         "counts": {
             "stored": _i(counts[0]),

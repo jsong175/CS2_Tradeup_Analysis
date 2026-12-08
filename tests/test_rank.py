@@ -251,3 +251,62 @@ def test_no_fair_value_is_reported_not_raised(market):
     report = rank.evaluate_contracts(cfg, con, date(2020, 1, 1))
     assert report.stored == 0
     assert any("no fair value" in w for w in report.warnings)
+
+
+# ---- input float model ----------------------------------------------------
+
+def _knife_edge_pool(t_lo: float, t_hi: float) -> rank.Pool:
+    """One input whose midpoint lands the single outcome just under 0.07:
+    Factory New pays 10, Minimal Wear pays 2."""
+    cand = Candidate(
+        name="in (Factory New)", collection_id="c", wear="Factory New",
+        float_value=0.069, t=0.069, t_lo=t_lo, t_hi=t_hi, cost=0.5, lowest_ask=0.5,
+        sale_count=50, buy_venue="skinport", csfloat_median=None,
+        skinport_median=0.5, confidence="high", fee_confirmed=True, two_venues=False,
+    )
+    grid = lambda fill, dtype=float: np.full((1, 5), fill, dtype=dtype)
+    net = np.array([[10.0, 2.0, np.nan, np.nan, np.nan]])
+    return rank.Pool(
+        collection_id="c", collection_name="C", candidates=[cand],
+        out_names=np.array([["out (FN)", "out (MW)", None, None, None]], dtype=object),
+        out_min=np.array([0.0]), out_span=np.array([1.0]),
+        net=net, sales=grid(100.0), sigma=grid(0.2), se=grid(0.02),
+        venue=grid("skinport", object), confidence=grid("high", object),
+        fee_confirmed=grid(True, bool), two_venues=grid(False, bool),
+    )
+
+
+def test_point_model_prices_a_knife_edge_contract_at_the_better_wear():
+    pool = _knife_edge_pool(0.049, 0.089)
+    grid = rank._evaluate_grid(pool, pool, same=True)
+    assert grid["ev"][0] == pytest.approx(10.0)
+
+
+def test_uniform_model_prices_a_knife_edge_contract_as_a_mix_of_wears():
+    pool = _knife_edge_pool(0.049, 0.089)
+    grid = rank._evaluate_grid(pool, pool, same=True, spread=1.0, floor=0.01)
+    # w is normal around 0.069 with SD 0.04 / sqrt(120); the boundary is 0.001 away.
+    from scipy.stats import norm
+    p_fn = norm.cdf(0.001 / (0.04 / np.sqrt(120)))
+    assert grid["priced"][0]
+    assert grid["ev"][0] == pytest.approx(p_fn * 10.0 + (1 - p_fn) * 2.0)
+    assert 2.0 < grid["ev"][0] < 10.0
+
+
+def test_uniform_model_matches_the_point_model_away_from_a_boundary():
+    pool = _knife_edge_pool(0.068, 0.070)     # a tier too narrow to reach 0.07
+    point = rank._evaluate_grid(pool, pool, same=True)
+    spread = rank._evaluate_grid(pool, pool, same=True, spread=1.0, floor=0.01)
+    assert spread["ev"][0] == pytest.approx(point["ev"][0])
+    assert spread["ev_sd"][0] == pytest.approx(point["ev_sd"][0])
+
+
+def test_uniform_model_stores_outcome_probabilities_that_sum_to_one(market, monkeypatch):
+    cfg, con = market
+    monkeypatch.setitem(cfg.evaluate, "input_float_model", "uniform")
+    report = rank.evaluate_contracts(cfg, con, AS_OF)
+    assert report.stored > 0
+    totals = con.execute(
+        "SELECT SUM(probability) FROM contract_outcomes GROUP BY contract_id"
+    ).fetchall()
+    assert totals and all(abs(total - 1.0) < 1e-9 for (total,) in totals)

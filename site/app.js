@@ -94,8 +94,13 @@ function renderCaveats(meta) {
       (unconfirmed.length
         ? " An unconfirmed fee has not been checked against the venue's own fee page, so nets on that venue may be too high."
         : ""));
-  add("Input floats are not known. Each input is assumed to sit at the midpoint of its wear " +
-      "tier. A contract tagged float-sensitive has an outcome that changes wear tier " +
+  add("Input floats are not known. " +
+      (meta.filters.input_float_model === "uniform"
+        ? "Each input is assumed to land anywhere in its wear tier with equal chance, so an " +
+          "outcome near a wear boundary is listed once per wear it can reach, with the " +
+          "probability split between them. "
+        : "Each input is assumed to sit at the midpoint of its wear tier. ") +
+      "A contract tagged float-sensitive has an outcome that changes wear tier " +
       "somewhere inside that range, so real floats can change its value a lot. Check the " +
       "floats of the items you would actually buy.");
   add("Prices are 30-day completed-sale medians, not live listings. Cost at ask shows what " +

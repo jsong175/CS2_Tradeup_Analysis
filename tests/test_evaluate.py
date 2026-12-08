@@ -197,3 +197,40 @@ def test_lower_bound_return_penalises_uncertain_prices():
     noisy = ev.lower_bound_return(12.3, 2.0, COST)
     assert certain == pytest.approx((12.2 - 11.0) / 11.0)
     assert noisy < 0 < certain
+
+
+# ---- input float uncertainty ----------------------------------------------
+
+def test_input_float_sd_is_the_sd_of_a_mean_of_uniforms():
+    # Ten copies, each uniform on a tier 0.07 wide: sqrt(10 * 0.07^2 / 12) / 10.
+    assert ev.input_float_sd([0.0], [0.07], [10]) == pytest.approx(0.07 / math.sqrt(120))
+    # A zero-width tier adds nothing; the divisor is still all ten inputs.
+    mixed = ev.input_float_sd([0.0, 0.5], [0.07, 0.5], [9, 1])
+    assert mixed == pytest.approx(math.sqrt(9 * 0.07 ** 2 / 12) / 10)
+
+
+def test_wear_probabilities_with_an_exact_float_is_one_tier():
+    probs = ev.wear_probabilities([0.0, 0.0], [1.0, 1.0], [0.0699, 0.07], 0.0)
+    assert probs.shape == (2, 2, 5)
+    assert probs[0, 0].tolist() == [1, 0, 0, 0, 0]
+    assert probs[0, 1].tolist() == [0, 1, 0, 0, 0]      # a boundary is the upper tier
+
+
+def test_wear_probabilities_splits_a_knife_edge_float_in_half():
+    probs = ev.wear_probabilities([0.0], [1.0], [0.07], [0.005])[0, 0]
+    assert probs[:2] == pytest.approx([0.5, 0.5], abs=1e-6)
+    assert probs.sum() == pytest.approx(1.0)
+    # Three SDs clear of the boundary and the other wear is a 0.13% tail.
+    far = ev.wear_probabilities([0.0], [1.0], [0.055], [0.005])[0, 0]
+    assert far[1] == pytest.approx(0.00135, abs=1e-5)
+
+
+def test_wear_probabilities_floor_drops_negligible_tiers():
+    probs = ev.wear_probabilities([0.0], [1.0], [0.055], [0.005], floor=0.01)[0, 0]
+    assert probs.tolist() == [1, 0, 0, 0, 0]
+
+
+def test_wear_probabilities_stay_inside_the_outcome_float_range():
+    # Range 0.00 to 0.07: the float cannot leave Factory New whatever w does.
+    probs = ev.wear_probabilities([0.0], [0.07], [0.99], [0.05])[0, 0]
+    assert probs.tolist() == [1, 0, 0, 0, 0]

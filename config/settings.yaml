@@ -124,6 +124,19 @@ evaluate:
   # 0.5 = midpoint. 0 would assume the best float in the tier, 1 the worst.
   representative_float_position: 0.5
 
+  # What is assumed about an input's float inside its wear tier.
+  #   point   : exactly the representative float above. Optimistic: the ranking
+  #             then picks contracts that land a hair under a wear boundary,
+  #             and real floats put about half of them over it.
+  #   uniform : anywhere in the tier with equal chance, centred on the
+  #             representative float. An outcome near a boundary is priced as a
+  #             mix of both wears. Default since 2026-12-02: on that day's top
+  #             300 contracts the median return fell from +21% (point) to +6%.
+  input_float_model: uniform
+  # A wear an outcome reaches with less than this probability is ignored, so a
+  # negligible tail cannot leave a contract unpriced.
+  min_tier_probability: 0.01
+
   # Input candidates per pool are cut to the items no other item in the pool
   # beats on both price and normalized float. This is what keeps two-collection
   # enumeration in the hundreds of thousands instead of the tens of millions.
