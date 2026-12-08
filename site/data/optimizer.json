@@ -1,19 +1,12 @@
 [
  {
   "budget": 10,
-  "cost": 5.433,
-  "ev": 7.3024,
+  "cost": 5.4803,
+  "ev": 7.44,
   "found": true,
-  "greedy_lower_profit": 0.7529,
+  "greedy_lower_profit": 1.1029,
   "input_rarity": "Mil-Spec Grade",
   "inputs": [
-   {
-    "float": 0.035,
-    "n": 1,
-    "name": "Nova | Windblown (Factory New)",
-    "price": 0.3477,
-    "venue": "skinport"
-   },
    {
     "float": 0.11,
     "n": 2,
@@ -23,29 +16,61 @@
    },
    {
     "float": 0.035,
-    "n": 1,
+    "n": 3,
     "name": "P2000 | Royal Baroque (Factory New)",
     "price": null,
     "venue": "csfloat"
    },
    {
     "float": 0.035,
-    "n": 6,
+    "n": 2,
     "name": "UMP-45 | Warm Blooded (Factory New)",
+    "price": null,
+    "venue": "csfloat"
+   },
+   {
+    "float": 0.035,
+    "n": 3,
+    "name": "SSG 08 | Blush Pour (Factory New)",
     "price": null,
     "venue": "csfloat"
    }
   ],
-  "lower_profit": 1.6997,
+  "lower_profit": 1.792,
   "outcomes": [
    {
+    "name": "USP-S | Royal Guard (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
+    "name": "AK-47 | Midnight Laminate (Factory New)",
+    "p": 0.15,
+    "wear": "Factory New"
+   },
+   {
     "name": "USP-S | Sleeping Potion (Factory New)",
-    "p": 0.3,
+    "p": 0.1,
     "wear": "Factory New"
    },
    {
     "name": "AWP | Exothermic (Factory New)",
-    "p": 0.3,
+    "p": 0.1,
+    "wear": "Factory New"
+   },
+   {
+    "name": "Desert Eagle | Mulberry (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   },
+   {
+    "name": "M4A1-S | Glitched Paint (Factory New)",
+    "p": 0.1,
+    "wear": "Factory New"
+   },
+   {
+    "name": "USP-S | Bleeding Edge (Factory New)",
+    "p": 0.1,
     "wear": "Factory New"
    },
    {
@@ -62,45 +87,10 @@
     "name": "AWP | Black Box (Factory New)",
     "p": 0.06667,
     "wear": "Factory New"
-   },
-   {
-    "name": "USP-S | Royal Guard (Factory New)",
-    "p": 0.05,
-    "wear": "Factory New"
-   },
-   {
-    "name": "AK-47 | Midnight Laminate (Factory New)",
-    "p": 0.05,
-    "wear": "Factory New"
-   },
-   {
-    "name": "P250 | Cyber Shell (Factory New)",
-    "p": 0.02,
-    "wear": "Factory New"
-   },
-   {
-    "name": "Desert Eagle | Trigger Discipline (Factory New)",
-    "p": 0.02,
-    "wear": "Factory New"
-   },
-   {
-    "name": "AK-47 | Slate (Factory New)",
-    "p": 0.02,
-    "wear": "Factory New"
-   },
-   {
-    "name": "Negev | dev_texture (Factory New)",
-    "p": 0.02,
-    "wear": "Factory New"
-   },
-   {
-    "name": "MAC-10 | Button Masher (Factory New)",
-    "p": 0.02,
-    "wear": "Factory New"
    }
   ],
-  "ret": 0.3441,
-  "w": 0.06483,
+  "ret": 0.3576,
+  "w": 0.06498,
   "w_hi": 0.065,
   "w_lo": 0.05556
  },

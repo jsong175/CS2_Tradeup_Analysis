@@ -2,9 +2,9 @@
  "as_of": "2026-12-08",
  "counts": {
   "exported": 300,
-  "ranked": 3201,
-  "ranked_positive": 3176,
-  "stored": 4136
+  "ranked": 3226,
+  "ranked_positive": 3201,
+  "stored": 4146
  },
  "fees": {
   "all_confirmed": false,
@@ -30,7 +30,7 @@
   "prob_profit_floor": 0.3,
   "representative_float_position": 0.5
  },
- "generated_at": "2026-12-08T01:13:32Z",
+ "generated_at": "2026-12-08T04:25:41Z",
  "history": {
   "days_with_data": 24,
   "first_day": "2026-11-08",
@@ -39,7 +39,7 @@
  },
  "odds_model_verified": false,
  "output_rule": "lower_net",
- "price_as_of": "2026-12-08T01:12:57Z",
+ "price_as_of": "2026-12-08T04:25:10Z",
  "stale_after_hours": 36,
  "withheld_item_prices": [
   "csfloat"
